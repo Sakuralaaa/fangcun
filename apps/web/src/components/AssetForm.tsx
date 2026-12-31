@@ -103,6 +103,17 @@ export function AssetForm({ asset, initialType, onClose, onSaved }: { asset?: As
               <TextInput value={d.renewWindowDays ? String(d.renewWindowDays) : ""} onChange={(v) => set("renewWindowDays", v.trim() ? Math.max(0, Math.floor(Number(v)) || 0) : null)} inputMode="numeric" placeholder="不限" />
             </Field>
           )}
+          {t !== "payment" && (
+            <>
+              <Field label="顺延" hint="天">
+                <TextInput value={d.rollDays ? String(d.rollDays) : ""} onChange={(v) => set("rollDays", v.trim() ? Math.max(0, Math.floor(Number(v)) || 0) || null : null)} inputMode="numeric" placeholder="按周期" />
+              </Field>
+              {d.rollDays
+                ? <Field label="顺延起算"><Select value={d.rollFrom ?? "due"} onChange={(v) => set("rollFrom", v as "due" | "done")} options={[["due", "原到期日"], ["done", "标记那天"]]} /></Field>
+                : <div />}
+              <label className="col-span-2 flex h-9 items-center gap-2.5 text-[13px]"><Toggle on={Boolean(d.autoRoll)} onChange={(v) => set("autoRoll", v)} />到期自动顺延</label>
+            </>
+          )}
         </Section>
       )}
 

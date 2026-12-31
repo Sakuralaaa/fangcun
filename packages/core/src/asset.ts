@@ -1,5 +1,5 @@
 import { normalizeQuotaBinds } from "./cliproxyapi";
-import { endOfMonth, isIsoDate, nextExpiry, remindDays } from "./dates";
+import { addCycle, addDays, endOfMonth, isIsoDate, nextExpiry, remindDays } from "./dates";
 import {
   ASSET_TYPES, CARD_STATUS, CYCLES, type Asset, type AssetInput, type AssetType, type Cycle, type Renewal,
 } from "./types";
@@ -17,6 +17,13 @@ const windowDays = (v: unknown): number | null => {
   if (v === undefined || v === null || v === "") return null;
   const n = Number(v);
   if (!Number.isInteger(n) || n < 0 || n > 3650) throw new ValidationError("可续期天数应为 0–3650 的整数");
+  return n || null;
+};
+
+const rollDays = (v: unknown): number | null => {
+  if (v === undefined || v === null || v === "") return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 0 || n > 3650) throw new ValidationError("顺延天数应为 1–3650 的整数");
   return n || null;
 };
 
@@ -93,6 +100,9 @@ export function normalizeAsset(input: AssetInput & Partial<Asset>, now = new Dat
     expiresAt: date(input.expiresAt, "到期日"),
     autoRenew: Boolean(input.autoRenew),
     renewWindowDays: windowDays(input.renewWindowDays),
+    rollDays: type === "payment" ? null : rollDays(input.rollDays),
+    ...(input.rollFrom === "done" && type !== "payment" ? { rollFrom: "done" as const } : {}),
+    ...(input.autoRoll && type !== "payment" ? { autoRoll: true } : {}),
     purchasedAt: date(input.purchasedAt, "购入日期"),
     region: str(input.region, 60),
     discount: str(input.discount, 60),
@@ -278,6 +288,38 @@ export function renewAsset(a: Asset, today: string, opts: { amount?: number; not
     record.to = next.expiresAt ?? null;
   }
   next.renewals = [record, ...next.renewals];
+  return next;
+}
+
+/**
+ * 自动顺延：开了 autoRoll 且到期日已过（早于今天）时，按顺延天数或周期从原到期日一轮轮往后推，
+ * 直到不早于今天，每推一轮记一条续费记录（开了自动续费记周期价格，否则记 0）。没有要推的返回 null。
+ */
+export function autoRollAsset(a: Asset, today: string): Asset | null {
+  if (!a.autoRoll || a.deletedAt || a.type === "payment") return null;
+  const step = (iso: string, w: { cycle: Asset["cycle"] }) => (a.rollDays && !a.team?.workspaces.length ? addDays(iso, a.rollDays) : addCycle(iso, w.cycle));
+  const next = structuredClone(a);
+  const records: Renewal[] = [];
+  const roll = (from: string, w: { cycle: Asset["cycle"]; price: number; currency: string }, label?: string): string => {
+    let d = from;
+    for (let i = 0; i < 400 && d < today; i++) {
+      const to = step(d, w);
+      if (!to || to <= d) break;
+      records.push({ date: today, amount: a.autoRenew ? w.price : 0, currency: w.currency, note: label ? `自动顺延 ${label}` : "自动顺延", from: d, to });
+      d = to;
+    }
+    return d;
+  };
+  if (next.team?.workspaces.length) {
+    for (const w of next.team.workspaces) if (w.expiresAt && isIsoDate(w.expiresAt) && w.expiresAt < today) w.expiresAt = roll(w.expiresAt, w, w.name);
+    if (!records.length) return null;
+    rollupTeam(next);
+  } else {
+    if (!a.expiresAt || !isIsoDate(a.expiresAt) || a.expiresAt >= today) return null;
+    next.expiresAt = roll(a.expiresAt, a);
+    if (!records.length) return null;
+  }
+  next.renewals = [...records.reverse(), ...next.renewals];
   return next;
 }
 

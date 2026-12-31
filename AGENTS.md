@@ -24,7 +24,7 @@
 | `account` | 账号 | `account.username / site / websites[] / hasTotp`；不含密码 |
 | `document` | 文档 | 附件随备份导出 |
 
-通用字段：`name`、`subtitle`（一句话用途）、`provider`、`price`、`currency`（3 位代码）、`cycle`（month / quarter / halfyear / year / 2year / 3year / once）、`expiresAt`（YYYY-MM-DD）、`autoRenew`、`purchasedAt`、`tags`、`related`（关联资产 id）、`accountId`（登录用的账号资产）、`note`。
+通用字段：`name`、`subtitle`（一句话用途）、`provider`、`price`、`currency`（3 位代码）、`cycle`（month / quarter / halfyear / year / 2year / 3year / once）、`expiresAt`（YYYY-MM-DD）、`autoRenew`、`renewWindowDays`（到期前 N 天可续）、`rollDays`（顺延天数，代替周期推到期日）、`rollFrom`（due 原到期日 / done 标记那天）、`autoRoll`（到期自动顺延）、`purchasedAt`、`tags`、`related`（关联资产 id）、`accountId`（登录用的账号资产）、`note`。
 
 ## 命名与标签
 

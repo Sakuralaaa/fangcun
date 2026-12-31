@@ -55,8 +55,8 @@ export function parseSets(pairs: string[]): Partial<Asset> {
 
 function coerce(key: string, raw: string): unknown {
   const k = key.split(".").at(-1)!;
-  if (["price", "seats", "trafficResetDay", "renewWindowDays"].includes(k)) return raw === "" || raw === "null" ? null : Number(raw);
-  if (["autoRenew", "hasTotp", "starred", "pinned"].includes(k)) return /^(1|true|yes|是|on)$/i.test(raw);
+  if (["price", "seats", "trafficResetDay", "renewWindowDays", "rollDays"].includes(k)) return raw === "" || raw === "null" ? null : Number(raw);
+  if (["autoRenew", "autoRoll", "hasTotp", "starred", "pinned"].includes(k)) return /^(1|true|yes|是|on)$/i.test(raw);
   if (["tags", "related"].includes(k)) return raw.split(/[,;]/).map((s) => s.trim()).filter(Boolean);
   if (["expiresAt", "purchasedAt", "accountId"].includes(k) && (raw === "" || raw === "null")) return null;
   return raw;

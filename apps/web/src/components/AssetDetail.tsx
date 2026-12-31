@@ -112,7 +112,7 @@ export function AssetDetail({ asset: a, onSelect, onEdit, onBack, className }: {
             <div className="grid grid-cols-1 gap-3 @xl:grid-cols-3">
               <Stat label={a.type === "payment" ? "卡片有效期" : "下次续费"}
                 value={<span className={urgencyText[u]}>{a.expiresAt ? dateLabel(a.expiresAt) : "—"}</span>}
-                foot={a.expiresAt ? `${d < 0 ? `已过期 ${-d} 天` : `还有 ${d} 天`}${a.autoRenew ? " · 自动续费" : ""}${opensAt && d >= 0 ? (renewOpen(a) ? " · 已可续期" : ` · ${dateLabel(opensAt)}起可续期`) : ""}` : "长期有效"}
+                foot={a.expiresAt ? `${d < 0 ? `已过期 ${-d} 天` : `还有 ${d} 天`}${a.autoRenew ? " · 自动续费" : ""}${a.rollDays ? ` · 每 ${a.rollDays} 天顺延` : ""}${a.autoRoll ? " · 自动顺延" : ""}${opensAt && d >= 0 ? (renewOpen(a) ? " · 已可续期" : ` · ${dateLabel(opensAt)}起可续期`) : ""}` : "长期有效"}
                 synced={Boolean(a.komari?.fields && "expiresAt" in a.komari.fields)}
                 override={ov.expiresAt && { text: formatKomariValue("expiresAt", ov.expiresAt.komari), changed: ov.expiresAt.changed, onRestore: () => restoreField(a.id, "expiresAt") }} />
               <Stat label="费用" value={<>{money(a.price, a.currency)}{a.price > 0 && <span className="text-[15px] font-medium text-subtle">/{cycleLabel[a.cycle]}</span>}</>}

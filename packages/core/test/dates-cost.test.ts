@@ -120,3 +120,35 @@ describe("手动续期窗口", () => {
     expect(ics).toContain("可以续期了");
   });
 });
+
+describe("顺延", () => {
+  const phone = (over: Record<string, unknown> = {}) => normalizeAsset({ type: "phone", name: "Voxi", price: 0, currency: "GBP", cycle: "month", expiresAt: "2027-05-20", rollDays: 150, ...over } as never);
+  it("按顺延天数从原到期日推", () => {
+    expect(nextExpiry(phone(), T)).toBe("2027-10-17");
+  });
+  it("起算为标记那天时从今天推", () => {
+    expect(nextExpiry(phone({ rollFrom: "done" }), T)).toBe("2027-04-14");
+    expect(renewAsset(phone({ rollFrom: "done" }), T).expiresAt).toBe("2027-04-14");
+  });
+  it("没开顺延仍按周期", () => {
+    expect(nextExpiry(phone({ rollDays: null }), T)).toBe("2027-06-20");
+  });
+  it("自动顺延：到期日过了才推，推到不早于今天", async () => {
+    const { autoRollAsset } = await import("../src");
+    expect(autoRollAsset(phone({ autoRoll: true }), T)).toBeNull();
+    const r = autoRollAsset(phone({ autoRoll: true, expiresAt: "2026-03-01" }), T)!;
+    expect(r.expiresAt).toBe("2026-12-26");
+    expect(r.renewals).toHaveLength(2);
+    expect(r.renewals[0].to).toBe("2026-12-26");
+    expect(autoRollAsset(phone({ expiresAt: "2026-03-01" }), T)).toBeNull();
+    const sub = normalizeAsset({ type: "subscription", name: "x", price: 20, currency: "USD", cycle: "month", expiresAt: "2026-11-10", autoRenew: true, autoRoll: true } as never);
+    const s = autoRollAsset(sub, T)!;
+    expect(s.expiresAt).toBe("2026-12-10");
+    expect(s.renewals[0].amount).toBe(20);
+  });
+  it("付款卡不支持顺延字段", () => {
+    const c = normalizeAsset({ type: "payment", name: "card", price: 0, currency: "USD", cycle: "year", rollDays: 30, autoRoll: true, payment: { last4: "1234", issuer: "Wise" } } as never);
+    expect(c.rollDays).toBeNull();
+    expect(c.autoRoll).toBeUndefined();
+  });
+});

@@ -121,6 +121,12 @@ export interface Asset {
   autoRenew: boolean;
   /** 手动续期窗口：到期前多少天起可以续期（如免费域名的「到期前 180 天可续」）。只对未开自动续费的资产生效，提醒按窗口打开的日子算。 */
   renewWindowDays?: number | null;
+  /** 顺延天数：标记已续 / 自动顺延时按这个天数往后推，代替周期（如号码保号每 150 天）。价格仍按周期算。 */
+  rollDays?: number | null;
+  /** 顺延起算：due = 从原到期日往后推（默认）；done = 从标记完成那天往后推（保号类：做完那天重新计时）。 */
+  rollFrom?: "due" | "done";
+  /** 自动顺延：到期日过了自动往后推一轮，不用手动标记。 */
+  autoRoll?: boolean;
   purchasedAt?: string | null;
   /** Free-form price tags: 区域 (e.g. 土耳其区) and 折扣 (e.g. 年付 8 折). */
   region?: string;

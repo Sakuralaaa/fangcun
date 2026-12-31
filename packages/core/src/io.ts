@@ -5,7 +5,7 @@ import { ASSET_TYPES, TYPE_LABEL, type Asset, type AssetInput, type AssetType, t
 
 /** CSV columns, shared by every type so one file can be imported back. */
 export const CSV_COLUMNS = [
-  "id", "type", "name", "subtitle", "provider", "price", "currency", "cycle", "expiresAt", "autoRenew", "renewWindowDays", "purchasedAt",
+  "id", "type", "name", "subtitle", "provider", "price", "currency", "cycle", "expiresAt", "autoRenew", "renewWindowDays", "rollDays", "rollFrom", "autoRoll", "purchasedAt",
   "region", "discount", "tags", "related", "accountId", "details", "note", "starred", "pinned",
   "komariUuid", "trafficResetDay",
   "accountUsername", "accountSite",
@@ -22,7 +22,7 @@ const esc = (v: unknown) => {
 function row(a: Asset): Record<(typeof CSV_COLUMNS)[number], unknown> {
   return {
     id: a.id, type: a.type, name: a.name, subtitle: a.subtitle, provider: a.provider, price: a.price, currency: a.currency,
-    cycle: a.cycle, expiresAt: a.expiresAt, autoRenew: a.autoRenew ? "yes" : "no", renewWindowDays: a.renewWindowDays ?? "", purchasedAt: a.purchasedAt,
+    cycle: a.cycle, expiresAt: a.expiresAt, autoRenew: a.autoRenew ? "yes" : "no", renewWindowDays: a.renewWindowDays ?? "", rollDays: a.rollDays ?? "", rollFrom: a.rollFrom ?? "", autoRoll: a.autoRoll ? "yes" : "", purchasedAt: a.purchasedAt,
     region: a.region, discount: a.discount, tags: a.tags.join(";"), related: a.related.join(";"), accountId: a.accountId,
     details: a.details.map((d) => `${d.label}=${d.value}`).join(";"), note: a.note,
     starred: a.starred ? "yes" : "no", pinned: a.pinned ? "yes" : "no",
@@ -104,6 +104,9 @@ export function csvToInputs(text: string): AssetInput[] {
         cycle: (CYCLE_ALIASES[cycleRaw] ?? (cycleRaw || "month")) as Cycle,
         expiresAt: get(r, "expiresAt") || null, autoRenew: truthy(get(r, "autoRenew")), purchasedAt: get(r, "purchasedAt") || null,
         ...(get(r, "renewWindowDays") ? { renewWindowDays: Number(get(r, "renewWindowDays")) } : {}),
+        ...(get(r, "rollDays") ? { rollDays: Number(get(r, "rollDays")) } : {}),
+        ...(get(r, "rollFrom") === "done" ? { rollFrom: "done" as const } : {}),
+        ...(truthy(get(r, "autoRoll")) ? { autoRoll: true } : {}),
         region: get(r, "region") || undefined, discount: get(r, "discount") || undefined,
         tags: list(get(r, "tags")), related: list(get(r, "related")), accountId: get(r, "accountId") || null,
         details: list(get(r, "details")).map((d) => { const [label, ...v] = d.split("="); return { label, value: v.join("=") }; }),

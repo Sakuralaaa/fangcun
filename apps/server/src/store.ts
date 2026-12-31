@@ -271,6 +271,7 @@ const VERB: Record<string, string> = { create: "新建", update: "修改", delet
 
 function opSummary(action: string, before: Asset | null, after: Asset | null, summary: string): string {
   const name = (after ?? before)?.name ?? "";
+  if (action === "renew" && summary === "到期自动顺延" && before && after) return `自动顺延「${name}」${before.expiresAt ?? ""} → ${after.expiresAt ?? ""}`;
   if (action === "import") return `${before ? "导入并更新" : "导入"}「${name}」`;
   if (action === "komari-sync" && before && after) {
     const fields = diffAssets(before, after).map((d) => d.field).filter((f) => f !== "komari");

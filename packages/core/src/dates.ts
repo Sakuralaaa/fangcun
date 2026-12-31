@@ -44,14 +44,18 @@ export function endOfMonth(ym: string): string {
 /**
  * Next expiry after marking renewed. Starts from the current expiry, or today when the asset
  * lapsed more than one cycle ago / has no expiry, so one click never leaves it still overdue.
+ * 设了顺延天数就按天数推；顺延起算为「完成日」时从今天起算。
  */
-export function nextExpiry(a: Pick<Asset, "expiresAt" | "cycle">, today: string): string | null {
-  if (a.cycle === "once") return a.expiresAt ?? null;
+export function nextExpiry(a: Pick<Asset, "expiresAt" | "cycle"> & Partial<Pick<Asset, "rollDays" | "rollFrom">>, today: string): string | null {
+  const days = a.rollDays && a.rollDays > 0 ? a.rollDays : 0;
+  if (!days && a.cycle === "once") return a.expiresAt ?? null;
+  const step = (iso: string) => (days ? addDays(iso, days) : addCycle(iso, a.cycle)!);
+  if (days && a.rollFrom === "done") return step(today);
   let base = a.expiresAt && isIsoDate(a.expiresAt) ? a.expiresAt : today;
-  let next = addCycle(base, a.cycle)!;
+  let next = step(base);
   if (next < today) {
     base = today;
-    next = addCycle(base, a.cycle)!;
+    next = step(base);
   }
   return next;
 }
