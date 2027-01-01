@@ -1,6 +1,7 @@
 import {
   CARD_STATUS_LABEL, compareAssets, CYCLES, assetDueLabel, dueLabel, money, remindDays, renewOpensAt, perCycle, todayIso, TYPE_LABEL,
-  type Asset, type AssetType, type Cycle,
+  TODO_ASSIGNEE_LABEL, TODO_PRIORITY_LABEL, TODO_STATUS_LABEL,
+  type Asset, type AssetType, type Cycle, type Todo, type TodoInput,
 } from "@fangcun/core";
 import { enc, type Client } from "./client";
 
@@ -33,6 +34,25 @@ export const ops = {
   undo: (c: Client, id: number) => c.post(`/api/audit/${id}/undo`),
   plans: async (c: Client) => (await c.get("/api/changesets?status=pending")).changesets,
   importText: (c: Client, text: string, kind: "csv" | "json") => c.request("POST", "/api/import", text, { contentType: kind === "csv" ? "text/csv" : "application/json" }),
+  archive: (c: Client, id: string) => c.post(`/api/assets/${enc(id)}/archive`),
+  unarchive: (c: Client, id: string) => c.post(`/api/assets/${enc(id)}/unarchive`),
+  async todos(c: Client, f: { status?: string; assignee?: string; priority?: string; assetId?: string; tag?: string; dueWithinDays?: number; q?: string } = {}) {
+    const qs = new URLSearchParams();
+    if (f.status) qs.set("status", f.status);
+    if (f.assignee) qs.set("assignee", f.assignee);
+    if (f.priority) qs.set("priority", f.priority);
+    if (f.assetId) qs.set("assetId", f.assetId);
+    if (f.tag) qs.set("tag", f.tag);
+    if (f.dueWithinDays !== undefined) qs.set("dueWithinDays", String(f.dueWithinDays));
+    if (f.q) qs.set("q", f.q);
+    return (await c.get(`/api/todos${qs.toString() ? `?${qs}` : ""}`)).todos as Todo[];
+  },
+  todoGet: async (c: Client, id: string) => (await c.get(`/api/todos/${enc(id)}`)).todo as Todo,
+  todoCreate: (c: Client, input: TodoInput) => c.post("/api/todos", input),
+  todoUpdate: (c: Client, id: string, patch: Partial<Todo>) => c.patch(`/api/todos/${enc(id)}`, patch),
+  todoDone: (c: Client, id: string, note?: string) => c.post(`/api/todos/${enc(id)}/done`, note ? { note } : {}),
+  todoReopen: (c: Client, id: string) => c.post(`/api/todos/${enc(id)}/reopen`),
+  todoDelete: (c: Client, id: string) => c.del(`/api/todos/${enc(id)}`),
 };
 
 // ---------- parsing helpers ----------
@@ -113,10 +133,24 @@ export function assetDetail(a: Asset, today = todayIso()): string {
   return lines.filter(([, v]) => v).map(([k, v]) => `${pad(k, 8)}  ${v}`).join("\n");
 }
 
+export function todoRows(todos: Todo[]): string {
+  if (!todos.length) return "（没有待办）";
+  return table(todos.map((t) => [
+    t.id,
+    TODO_STATUS_LABEL[t.status] ?? t.status,
+    TODO_PRIORITY_LABEL[t.priority] ?? t.priority,
+    TODO_ASSIGNEE_LABEL[t.assignee] ?? t.assignee,
+    t.dueAt ?? "—",
+    t.title,
+  ]), ["ID", "状态", "优先级", "执行人", "截止日", "标题"]);
+}
+
 /** Message for a write result: applied or parked as a plan. */
 export function writeResult(r: any): string {
   if (r?.status === "pending") return `已生成变更计划 ${r.changeset.id}：${r.changeset.summary}\n在网页「设置 → 变更审批」里批准后才会落库。`;
   if (r?.status === "unchanged") return "没有变化";
+  if (r?.status === "applied" && r.todo) return `已保存待办 ${r.todo.id}：「${r.todo.title}」（${TODO_STATUS_LABEL[r.todo.status as Todo["status"]] ?? r.todo.status}）`;
+  if (r?.status === "applied" && r.deleted) return `已删除待办 ${r.deleted.id}：「${r.deleted.title}」`;
   if (r?.status === "applied") return `已写入 ${r.assets.length} 项${r.auditIds?.length ? `（日志 #${r.auditIds.join(", #")}，可用 fangcun undo 撤销）` : ""}`;
   return JSON.stringify(r);
 }

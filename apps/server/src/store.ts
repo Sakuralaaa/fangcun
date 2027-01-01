@@ -1,6 +1,6 @@
 import {
-  actorLabel, decide, diffAssets, focusPatch, markOverrides, mergeSettings, newId, normalizeAsset, publicAsset,
-  type Actor, type Asset, type AssetInput, type AuditEntry, type Changeset, type Op, type Settings,
+  actorLabel, compareTodos, decide, diffAssets, focusPatch, markOverrides, mergeSettings, newId, normalizeAsset, normalizeTodo, publicAsset,
+  type Actor, type Asset, type AssetInput, type AuditEntry, type Changeset, type Op, type Settings, type Todo, type TodoInput,
 } from "@fangcun/core";
 import { tx, type DB } from "./db";
 
@@ -269,6 +269,82 @@ export class Store {
         this.audit(actor, action, a.id, `${summary}：${a.name}`, before, a);
       }
     });
+  }
+
+  // ---------- todos ----------
+  getTodo(id: string): Todo | undefined {
+    const r = this.db.prepare("SELECT data FROM todos WHERE id = ?").get(id) as { data: string } | undefined;
+    return r ? (JSON.parse(r.data) as Todo) : undefined;
+  }
+  mustGetTodo(id: string): Todo {
+    const t = this.getTodo(id);
+    if (!t) throw new HttpError(404, `待办 ${id} 不存在`);
+    return t;
+  }
+  listTodos(): Todo[] {
+    const rows = this.db.prepare("SELECT data FROM todos").all() as { data: string }[];
+    return rows.map((r) => JSON.parse(r.data) as Todo).sort(compareTodos);
+  }
+  private writeTodo(t: Todo) {
+    this.db.prepare(
+      `INSERT INTO todos (id, status, priority, assignee, due_at, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET status = excluded.status, priority = excluded.priority,
+       assignee = excluded.assignee, due_at = excluded.due_at, data = excluded.data, updated_at = excluded.updated_at`,
+    ).run(t.id, t.status, t.priority, t.assignee, t.dueAt ?? null, JSON.stringify(t), t.updatedAt);
+  }
+  createTodo(input: TodoInput, source?: string): Todo {
+    const now = new Date().toISOString();
+    const t = normalizeTodo({ ...input, source: input.source ?? source }, now);
+    if (this.getTodo(t.id)) throw new HttpError(409, `待办 id ${t.id} 已被占用`);
+    this.writeTodo(t);
+    return t;
+  }
+  updateTodo(id: string, patch: Partial<Todo>): Todo {
+    const before = this.mustGetTodo(id);
+    const now = new Date().toISOString();
+    const nextStatus = patch.status ?? before.status;
+    const completedAt = nextStatus === "done"
+      ? (patch.completedAt ?? (before.status === "done" ? before.completedAt : now) ?? now)
+      : null;
+    const after = normalizeTodo({
+      ...before,
+      ...patch,
+      id: before.id,
+      createdAt: before.createdAt,
+      source: patch.source !== undefined ? patch.source : before.source,
+      completedAt,
+    }, now);
+    this.writeTodo(after);
+    return after;
+  }
+  deleteTodo(id: string): Todo {
+    const before = this.mustGetTodo(id);
+    this.db.prepare("DELETE FROM todos WHERE id = ?").run(id);
+    return before;
+  }
+  importTodos(todos: Todo[], mode: "replace" | "merge", prefer: "newer" | "incoming" | "current" = "newer"): number {
+    let applied = 0;
+    tx(this.db, () => {
+      if (mode === "replace") {
+        this.db.exec("DELETE FROM todos");
+        for (const raw of todos) {
+          const t = normalizeTodo(raw, raw.updatedAt);
+          this.writeTodo(t);
+          applied++;
+        }
+        return;
+      }
+      for (const raw of todos) {
+        const t = normalizeTodo(raw, raw.updatedAt);
+        const cur = this.getTodo(t.id);
+        const take = !cur || prefer === "incoming" || (prefer === "newer" && t.updatedAt >= cur.updatedAt);
+        if (take) {
+          this.writeTodo(t);
+          applied++;
+        }
+      }
+    });
+    return applied;
   }
 }
 

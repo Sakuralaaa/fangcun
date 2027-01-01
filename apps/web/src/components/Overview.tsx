@@ -7,6 +7,7 @@ import { dueLabel, getToday, monthlyDisplay, perCycle, remindDays, renewOpen, re
 import { useData, useLiveStatus } from "../lib/store";
 import { fmtCurMap, OverviewCardReserves } from "./CardReserves";
 import { hhmm, pctOf } from "./NodeStatus";
+import { OverviewTodosCard } from "./Todos";
 import { Button, FocusMark, Kbd, KomariBadge, Pill, TypeIcon, typeMeta, urgencyText } from "./ui";
 
 const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
@@ -233,6 +234,9 @@ export function Overview({
 
           <OverviewCardReserves onSelect={onSelect} onNav={onNav} className="@4xl:h-[420px]" />
         </div>
+
+        {/* Row 3.5: Compact Todo Summary & Quick Capture */}
+        <OverviewTodosCard onSelectAsset={onSelect} onNav={onNav} />
 
         {/* Row 4: Perfectly Equal-Height Paired Row (关注 | 探针 Komari) */}
         <div className="grid grid-cols-1 gap-4 @4xl:grid-cols-2">

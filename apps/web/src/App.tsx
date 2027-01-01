@@ -1,4 +1,4 @@
-import { compareAssets, computeCardReserves } from "@fangcun/core";
+import { compareAssets, computeCardReserves, isTodoDueOrOverdue } from "@fangcun/core";
 import clsx from "clsx";
 import { ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -13,6 +13,7 @@ import { QuotaPage } from "./components/QuotaPage";
 import { Rail, type Section } from "./components/Rail";
 import { Servers } from "./components/Servers";
 import { Settings } from "./components/Settings";
+import { Todos } from "./components/Todos";
 import { Button, Field, Modal, TextInput } from "./components/ui";
 import type { AssetType } from "./data/types";
 import { get, onStepUp, post } from "./lib/api";
@@ -57,9 +58,10 @@ export default function App() {
 }
 
 function Shell({ dark, onTheme, onLogout }: { dark: boolean; onTheme: () => void; onLogout: () => void }) {
-  const { assets, settings, loading, me, demo } = useData();
+  const { assets, todos, settings, loading, me, demo } = useData();
   const [route, setRoute] = useState(parse);
   const [form, setForm] = useState<{ id?: string; type?: AssetType } | null>(null);
+  const [todoAutoCreate, setTodoAutoCreate] = useState(false);
   const [stepUp, setStepUp] = useState<((ok: boolean) => void) | null>(null);
   const [cmdOpen, setCmdOpen] = useState(false);
 
@@ -95,6 +97,7 @@ function Shell({ dark, onTheme, onLogout }: { dark: boolean; onTheme: () => void
   const asset = assets.find((a) => a.id === route.id) ?? filtered[0];
   const active: Section = route.section === "assets" && route.type === "account" ? "accounts" : route.section === "assets" && route.type === "document" ? "docs" : route.section;
   const dot = assets.some((a) => !a.archivedAt && remindDays(a) <= 7);
+  const todoDot = todos.some((t) => isTodoDueOrOverdue(t, today));
 
   const cardAlert = useMemo(() => {
     const r = computeCardReserves(assets, today, settings.display, { windowDays: 30, includeManual: true });
@@ -112,6 +115,7 @@ function Shell({ dark, onTheme, onLogout }: { dark: boolean; onTheme: () => void
         onTheme={onTheme}
         onSearch={() => setCmdOpen(true)}
         dot={dot}
+        todoDot={todoDot}
         costDot={cardAlert}
         user={me?.username}
         onLogout={demo ? undefined : onLogout}
@@ -123,6 +127,14 @@ function Shell({ dark, onTheme, onLogout }: { dark: boolean; onTheme: () => void
             onAdd={() => setForm({})}
             onNav={go}
             onOpenSearch={() => setCmdOpen(true)}
+          />
+        )}
+        {route.section === "todos" && (
+          <Todos
+            onSelectAsset={(id) => go(`/assets/${encodeURIComponent(id)}`)}
+            onNav={go}
+            autoCreate={todoAutoCreate}
+            onAutoCreateHandled={() => setTodoAutoCreate(false)}
           />
         )}
         {route.section === "assets" && (
@@ -155,6 +167,7 @@ function Shell({ dark, onTheme, onLogout }: { dark: boolean; onTheme: () => void
         onNav={go}
         onSelectAsset={(id) => go(`/assets/${encodeURIComponent(id)}`)}
         onAddAsset={() => setForm({})}
+        onAddTodo={() => { setTodoAutoCreate(true); go("/todos"); }}
         dark={dark}
         onTheme={onTheme}
       />

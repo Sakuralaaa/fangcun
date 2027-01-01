@@ -1,18 +1,19 @@
 import clsx from "clsx";
-import { Boxes, FileText, Gauge, KeyRound, LayoutDashboard, LogOut, Moon, Search, Server, Settings, Sun, Wallet } from "lucide-react";
+import { Boxes, CheckSquare, FileText, Gauge, KeyRound, LayoutDashboard, LogOut, Moon, Search, Server, Settings, Sun, Wallet } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Logo } from "./ui";
 
-export type Section = "overview" | "assets" | "servers" | "quota" | "costs" | "accounts" | "docs" | "settings";
+export type Section = "overview" | "todos" | "assets" | "servers" | "quota" | "costs" | "accounts" | "docs" | "settings";
 
-/** `wide`: only on the side rail; the phone's bottom bar has room for one less (文档 stays reachable from 资产). */
+/** `wide`: only on the side rail; the phone's bottom bar has room for the core sections (账号/文档 stay reachable from 资产). */
 const items: { id: Section; icon: typeof Boxes; label: string; wide?: boolean }[] = [
   { id: "overview", icon: LayoutDashboard, label: "总览" },
+  { id: "todos", icon: CheckSquare, label: "待办" },
   { id: "assets", icon: Boxes, label: "资产" },
   { id: "servers", icon: Server, label: "服务器" },
   { id: "quota", icon: Gauge, label: "额度" },
   { id: "costs", icon: Wallet, label: "费用" },
-  { id: "accounts", icon: KeyRound, label: "账号" },
+  { id: "accounts", icon: KeyRound, label: "账号", wide: true },
   { id: "docs", icon: FileText, label: "文档", wide: true },
 ];
 
@@ -23,6 +24,7 @@ export function Rail({
   onTheme,
   onSearch,
   dot,
+  todoDot,
   costDot,
   user,
   onLogout,
@@ -33,6 +35,7 @@ export function Rail({
   onTheme: () => void;
   onSearch?: () => void;
   dot?: boolean;
+  todoDot?: boolean;
   costDot?: boolean;
   user?: string;
   onLogout?: () => void;
@@ -57,12 +60,12 @@ export function Rail({
 
       {items.map(({ id, icon: Icon, label, wide }) => {
         const isOn = active === id;
-        const showDot = (id === "overview" && dot) || (id === "costs" && costDot);
+        const showDot = (id === "overview" && dot) || (id === "todos" && todoDot) || (id === "costs" && costDot);
         return (
           <button
             key={id}
             onClick={() => onNav(id)}
-            title={id === "costs" && costDot ? `${label}（有卡片余额不足或风险）` : label}
+            title={id === "costs" && costDot ? `${label}（有卡片余额不足或风险）` : id === "todos" && todoDot ? `${label}（有今天到期或已逾期的待办）` : label}
             aria-label={label}
             aria-current={isOn ? "page" : undefined}
             className={clsx(

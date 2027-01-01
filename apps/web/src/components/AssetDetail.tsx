@@ -1,6 +1,6 @@
 import { addCycle, CARD_STATUS_LABEL, findLinkedCards, formatKomariValue, monthsHeld, nextExpiry, paidSoFar, yearlyCost } from "@fangcun/core";
 import clsx from "clsx";
-import { Archive, ArchiveRestore, Check, ChevronLeft, CreditCard, Download, ExternalLink, Eye, FileUp, Globe, Lock, Pencil, Pin, PinOff, Trash2, Undo2 } from "lucide-react";
+import { Archive, ArchiveRestore, Bot, Check, CheckSquare, ChevronLeft, CreditCard, Download, ExternalLink, Eye, FileUp, Globe, Lock, Pencil, Pin, PinOff, Plus, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Asset } from "../data/types";
 import { api } from "../lib/api";
@@ -13,6 +13,7 @@ import { CloudflareDomainCard, CloudflareServerCard } from "./Cloudflare";
 import { NodeStatusCard } from "./NodeStatus";
 import { QuotaCard } from "./Quota";
 import { TeamCard } from "./Team";
+import { TodoModal, todoDueBadge } from "./Todos";
 import { Button, Card, Empty, Field, KomariBadge, Modal, MoreMenu, Pill, StarButton, TextInput, TypeIcon, urgencyText } from "./ui";
 
 export type Mode = "web" | "desktop";
@@ -44,8 +45,10 @@ function detailRows(a: Asset): { label: string; value: string; mono?: boolean; s
 }
 
 export function AssetDetail({ asset: a, onSelect, onEdit, onBack, className }: { asset: Asset; mode?: Mode; onSelect: (id: string) => void; onEdit: () => void; onBack?: () => void; className?: string }) {
-  const { assets, status, restoreField, setFocus, archive, unarchive } = useData();
+  const { assets, todos, status, restoreField, setFocus, archive, unarchive, completeTodo, reopenTodo, deleteTodo } = useData();
   const [renewing, setRenewing] = useState(false);
+  const [todoModal, setTodoModal] = useState<{ id?: string } | null>(null);
+  const linkedTodos = todos.filter((t) => t.assetIds.includes(a.id));
   const archived = Boolean(a.archivedAt);
   const today = getToday();
   const u = urgency(a);
@@ -108,8 +111,12 @@ export function AssetDetail({ asset: a, onSelect, onEdit, onBack, className }: {
                 ? <Button variant="primary" icon={<ArchiveRestore size={14} />} onClick={() => unarchive(a.id)}>取消归档</Button>
                 : !isAccount && a.cycle !== "once" && <Button variant="primary" icon={<Check size={15} />} onClick={() => setRenewing(true)}>标记已续费</Button>}
               <MoreMenu items={archived
-                ? [{ label: "取消归档", icon: <ArchiveRestore size={14} />, onSelect: () => unarchive(a.id) }]
+                ? [
+                    { label: "为此资产记待办", icon: <CheckSquare size={14} />, onSelect: () => setTodoModal({}) },
+                    { label: "取消归档", icon: <ArchiveRestore size={14} />, onSelect: () => unarchive(a.id) },
+                  ]
                 : [
+                    { label: "为此资产记待办", icon: <CheckSquare size={14} />, onSelect: () => setTodoModal({}) },
                     a.pinned
                       ? { label: "取消置顶", icon: <PinOff size={14} />, onSelect: () => setFocus(a.id, { pinned: false }) }
                       : { label: "置顶", icon: <Pin size={14} />, onSelect: () => setFocus(a.id, { pinned: true }) },
@@ -218,9 +225,61 @@ export function AssetDetail({ asset: a, onSelect, onEdit, onBack, className }: {
           </>}
 
           {(a.type === "document" || (a.attachments?.length ?? 0) > 0) && <Attachments a={a} />}
+
+          {linkedTodos.length > 0 && (
+            <Card
+              title={<span className="flex items-center gap-2"><CheckSquare size={14} className="text-accent" />关联待办<span className="text-xs font-normal text-subtle tnum">{linkedTodos.filter((t) => t.status !== "done").length}/{linkedTodos.length}</span></span>}
+              extra={
+                <Button variant="ghost" className="h-7 px-2 text-xs" icon={<Plus size={13} />} onClick={() => setTodoModal({})}>
+                  添加待办
+                </Button>
+              }
+              flush
+            >
+              <div className="divide-y divide-line border-t border-line">
+                {linkedTodos.map((t) => {
+                  const done = t.status === "done";
+                  const due = todoDueBadge(t, today);
+                  return (
+                    <div key={t.id} onClick={() => setTodoModal({ id: t.id })} className="flex min-h-11 cursor-pointer items-center gap-3 px-4 py-2 text-[13px] transition-colors hover:bg-field/55">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); void (done ? reopenTodo(t.id) : completeTodo(t.id)); }}
+                        className={clsx(
+                          "grid size-[18px] shrink-0 cursor-pointer place-items-center rounded-full border transition-colors",
+                          done ? "border-ok bg-ok text-white" : "border-muted/60 text-transparent hover:border-ink hover:text-ink/40",
+                        )}
+                      >
+                        <Check size={11} strokeWidth={2.8} />
+                      </button>
+                      <span className={clsx("min-w-0 flex-1 truncate font-medium", done && "text-muted line-through")}>{t.title}</span>
+                      {t.assignee === "agent" && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-accent-soft px-1.5 py-px text-[10.5px] font-semibold text-accent">
+                          <Bot size={10} />Agent
+                        </span>
+                      )}
+                      {due && (
+                        <span className={clsx("shrink-0 text-xs whitespace-nowrap tnum", due.tone === "crit" ? "font-semibold text-crit" : due.tone === "warn" ? "font-semibold text-warn" : "text-muted")}>
+                          {due.text}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
         </div>
       </div>
       {renewing && <RenewDialog a={a} onClose={() => setRenewing(false)} />}
+      {todoModal && (
+        <TodoModal
+          todo={todoModal.id ? linkedTodos.find((t) => t.id === todoModal.id) : undefined}
+          defaultAssetIds={[a.id]}
+          onClose={() => setTodoModal(null)}
+          onDelete={todoModal.id ? async () => { await deleteTodo(todoModal.id!); setTodoModal(null); } : undefined}
+        />
+      )}
     </main>
   );
 }

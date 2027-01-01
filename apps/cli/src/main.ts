@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { APP_VERSION, readBackup, previewRestore, SCOPE_LABEL, TYPE_LABEL, type Asset, type AssetType } from "@fangcun/core";
 import { ApiError, Client, configPath, loadConfig, saveConfig } from "./client";
-import { assetDetail, assetRows, isCycle, normType, ops, parseSets, table, writeResult } from "./commands";
+import { assetDetail, assetRows, isCycle, normType, ops, parseSets, table, todoRows, writeResult } from "./commands";
 import { runMcp } from "./mcp";
 
 const HELP = `方寸 Fangcun CLI ${APP_VERSION}
@@ -33,8 +33,16 @@ const HELP = `方寸 Fangcun CLI ${APP_VERSION}
   star <id> / unstar <id>              关注 / 取消关注（取消关注同时取消置顶）
   pin <id> / unpin <id>                置顶 / 取消置顶（置顶同时关注）
   rm <id>                              删除到回收站（30 天内可恢复）
+  archive <id> / unarchive <id>        归档 / 取消归档
   import <file.csv|file.json>
   undo <日志编号>
+
+待办
+  todo [ls] [--status active|todo|doing|done] [--assignee me|agent] [--priority high|normal|low]
+  todo add <标题> [--priority high|normal|low] [--assignee me|agent] [--due YYYY-MM-DD] [--asset <id>] [--tags a,b] [--note x]
+  todo done <id> [--note x]            标记待办已完成
+  todo reopen <id>                     重开待办
+  todo rm <id>                         删除待办
 
 备份（需要完全权限令牌）
   backup [-o 文件.fangcun]
@@ -62,6 +70,7 @@ async function main(argv: string[]) {
       unlink: { type: "boolean" }, format: { type: "string" }, output: { type: "string", short: "o" },
       "dry-run": { type: "boolean" }, mode: { type: "string" }, asset: { type: "string" }, limit: { type: "string" },
       prefer: { type: "string" }, starred: { type: "boolean" },
+      status: { type: "string" }, assignee: { type: "string" }, priority: { type: "string" },
     },
   });
   const [cmd, ...args] = positionals;
@@ -145,6 +154,56 @@ async function main(argv: string[]) {
       need(args[0], "rm <id>");
       const r = await ops.remove(client, args[0]);
       return out(writeResult(r), r);
+    }
+    case "archive": case "unarchive": {
+      need(args[0], `${cmd} <id>`);
+      const r = cmd === "archive" ? await ops.archive(client, args[0]) : await ops.unarchive(client, args[0]);
+      return out(writeResult(r), r);
+    }
+    case "todo": case "todos": {
+      const sub = args[0] ?? "ls";
+      if (sub === "ls" || sub === "list") {
+        const list = await ops.todos(client, {
+          status: str("status"),
+          assignee: str("assignee"),
+          priority: str("priority"),
+          assetId: str("asset"),
+          tag: str("tag"),
+          q: args.slice(1).join(" ") || undefined,
+        });
+        return out(todoRows(list), list);
+      }
+      if (sub === "add" || sub === "create") {
+        const title = args.slice(1).join(" ").trim() || str("name");
+        need(title, "todo add <标题>");
+        const r = await ops.todoCreate(client, {
+          title,
+          note: str("note"),
+          status: (str("status") as any) ?? "todo",
+          priority: (str("priority") as any) ?? "normal",
+          assignee: (str("assignee") as any) ?? "me",
+          dueAt: str("due") ?? null,
+          assetIds: str("asset") ? str("asset")!.split(/[,;]/).map((s) => s.trim()).filter(Boolean) : [],
+          tags: str("tags") ? str("tags")!.split(/[,;]/).map((s) => s.trim()).filter(Boolean) : [],
+        });
+        return out(writeResult(r), r);
+      }
+      if (sub === "done") {
+        need(args[1], "todo done <id>");
+        const r = await ops.todoDone(client, args[1], str("note"));
+        return out(writeResult(r), r);
+      }
+      if (sub === "reopen") {
+        need(args[1], "todo reopen <id>");
+        const r = await ops.todoReopen(client, args[1]);
+        return out(writeResult(r), r);
+      }
+      if (sub === "rm" || sub === "delete") {
+        need(args[1], "todo rm <id>");
+        const r = await ops.todoDelete(client, args[1]);
+        return out(writeResult(r), r);
+      }
+      throw new Error(`未知 todo 子命令 ${sub}，支持 ls / add / done / reopen / rm`);
     }
     case "import": {
       need(args[0], "import <file.csv|file.json>");

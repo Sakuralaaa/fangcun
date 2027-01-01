@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline";
-import { APP_VERSION, ASSET_TYPES, CYCLES } from "@fangcun/core";
+import { APP_VERSION, ASSET_TYPES, CYCLES, TODO_ASSIGNEES, TODO_PRIORITIES, TODO_STATUSES } from "@fangcun/core";
 import type { Client } from "./client";
 import { ops } from "./commands";
 
@@ -10,6 +10,17 @@ import { ops } from "./commands";
 type Tool = { name: string; description: string; inputSchema: Record<string, unknown>; run: (c: Client, a: any) => Promise<unknown> };
 
 const id = { type: "string", description: "资产 id（或唯一名称）" };
+const todoId = { type: "string", description: "待办 id（如 t_xxxx）" };
+const todoFields = {
+  title: { type: "string", description: "待办标题" },
+  note: { type: "string", description: "详细说明、上下文或结果备注" },
+  status: { type: "string", enum: [...TODO_STATUSES], description: "todo / doing / done" },
+  priority: { type: "string", enum: [...TODO_PRIORITIES], description: "high / normal / low" },
+  dueAt: { type: "string", description: "截止日期 YYYY-MM-DD（可为空）" },
+  assignee: { type: "string", enum: [...TODO_ASSIGNEES], description: "me（用户自己）/ agent（交给 Agent）" },
+  assetIds: { type: "array", items: { type: "string" }, description: "关联资产 ID 列表" },
+  tags: { type: "array", items: { type: "string" }, description: "短标签列表" },
+};
 const assetFields = {
   type: { type: "string", enum: [...ASSET_TYPES] },
   name: { type: "string" }, subtitle: { type: "string" }, provider: { type: "string" },
@@ -36,6 +47,15 @@ export const TOOLS: Tool[] = [
   { name: "renew_asset", description: "标记已续费：到期日推进一个周期并记一条续费记录", inputSchema: { type: "object", properties: { id, amount: { type: "number" }, note: { type: "string" } }, required: ["id"] }, run: (c, a) => ops.renew(c, a.id, { amount: a.amount, note: a.note }) },
   { name: "set_focus", description: "设置关注 / 置顶（一次一项）。置顶隐含关注；取消关注会同时取消置顶。可写令牌会生成待审批计划。", inputSchema: { type: "object", properties: { id, starred: { type: "boolean" }, pinned: { type: "boolean" } }, required: ["id"] },
     run: (c, a) => ops.focus(c, a.id, { ...(typeof a.starred === "boolean" ? { starred: a.starred } : {}), ...(typeof a.pinned === "boolean" ? { pinned: a.pinned } : {}) }) },
+  { name: "list_todos", description: "列出待办事项。可按状态（active/todo/doing/done）、执行人（me/agent）、优先级、关联资产、标签、N 天内截止、关键词筛选。", inputSchema: { type: "object", properties: { status: { type: "string", enum: ["active", ...TODO_STATUSES] }, assignee: { type: "string", enum: [...TODO_ASSIGNEES] }, priority: { type: "string", enum: [...TODO_PRIORITIES] }, asset_id: { type: "string" }, tag: { type: "string" }, due_within_days: { type: "number" }, query: { type: "string" } } },
+    run: (c, a) => ops.todos(c, { status: a.status, assignee: a.assignee, priority: a.priority, assetId: a.asset_id, tag: a.tag, dueWithinDays: a.due_within_days, q: a.query }) },
+  { name: "get_todo", description: "查看一条待办的全部内容", inputSchema: { type: "object", properties: { id: todoId }, required: ["id"] }, run: (c, a) => ops.todoGet(c, a.id) },
+  { name: "create_todo", description: "新建一条待办（可指定 assignee=me|agent、优先级、截止日、关联资产 ID、标签与备注）", inputSchema: { type: "object", properties: todoFields, required: ["title"] }, run: (c, a) => ops.todoCreate(c, a) },
+  { name: "update_todo", description: "修改待办字段（如改为 doing、补充备注、转派给 me/agent）", inputSchema: { type: "object", properties: { id: todoId, patch: { type: "object", properties: todoFields } }, required: ["id", "patch"] }, run: (c, a) => ops.todoUpdate(c, a.id, a.patch) },
+  { name: "complete_todo", description: "标记待办为已完成，可选附带完成备注", inputSchema: { type: "object", properties: { id: todoId, note: { type: "string" } }, required: ["id"] }, run: (c, a) => ops.todoDone(c, a.id, a.note) },
+  { name: "delete_todo", description: "删除一条待办", inputSchema: { type: "object", properties: { id: todoId }, required: ["id"] }, run: (c, a) => ops.todoDelete(c, a.id) },
+  { name: "archive_asset", description: "归档不再续期的资产（保留记录，退出续费提醒）", inputSchema: { type: "object", properties: { id }, required: ["id"] }, run: (c, a) => ops.archive(c, a.id) },
+  { name: "unarchive_asset", description: "取消归档资产", inputSchema: { type: "object", properties: { id }, required: ["id"] }, run: (c, a) => ops.unarchive(c, a.id) },
   { name: "delete_asset", description: "删除到回收站（30 天内可恢复）", inputSchema: { type: "object", properties: { id }, required: ["id"] }, run: (c, a) => ops.remove(c, a.id) },
   { name: "doctor", description: "检查缺字段、重复、过期未处理、无关联的资产", inputSchema: { type: "object", properties: {} }, run: (c) => ops.doctor(c) },
   { name: "audit_log", description: "最近的操作日志", inputSchema: { type: "object", properties: { asset_id: { type: "string" }, limit: { type: "number" } } }, run: (c, a) => ops.log(c, { assetId: a.asset_id, limit: a.limit }) },

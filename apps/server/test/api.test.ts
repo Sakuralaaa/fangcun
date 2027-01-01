@@ -271,8 +271,8 @@ describe("关注 / 置顶", () => {
     db.prepare("INSERT INTO assets (id, type, name, data, updated_at) VALUES (?, ?, ?, ?, ?)").run("old", "domain", "old.dev",
       JSON.stringify({ id: "old", type: "domain", name: "old.dev", price: 1, currency: "USD", cycle: "year", tags: [], details: [], related: [], renewals: [], autoRenew: false, updatedAt: "t" }), "t");
     db.prepare("DELETE FROM _migrations WHERE version >= 2").run(); // pretend this library was created by v0.1.5
-    db.exec("DROP TABLE cliproxyapi_connections; DROP TABLE cliproxyapi_accounts");
-    expect(migrate(db)).toBe(4);
+    db.exec("DROP TABLE cliproxyapi_connections; DROP TABLE cliproxyapi_accounts; DROP TABLE todos");
+    expect(migrate(db)).toBe(5);
     expect(new Store(db).get("old")).toMatchObject({ starred: false, pinned: false, name: "old.dev" });
   });
 
@@ -367,5 +367,130 @@ describe("归档 / 取消归档", () => {
     expect(un.status).toBe(200);
     expect(un.data.assets[0].archivedAt).toBeNull();
     expect(doctor(store.list(), "2027-01-01").some((i) => i.assetId === "arch1" && i.code === "expired")).toBe(true);
+  });
+});
+
+describe("待办面板与远程 /mcp", () => {
+  it("supports todo CRUD, filters, asset linking, permissions, and backup roundtrip", async () => {
+    const readTok = (await json(call("POST", "/api/tokens", { body: { name: "t-todo-read", scope: "read" } }))).data.token as string;
+    // Read-only token cannot create todos
+    const denied = await call("POST", "/api/todos", { token: readTok, body: { title: "禁止写入" } });
+    expect(denied.status).toBe(403);
+
+    // Write token can create todos directly (no changeset friction)
+    const c1 = await json(call("POST", "/api/todos", {
+      token: tokens.write,
+      body: { title: "排查东京节点晚高峰丢包", assignee: "agent", priority: "high", dueAt: "2026-12-30", assetIds: ["dom1"], tags: ["运维", "代理"], note: "先测路由" },
+    }));
+    expect(c1.status).toBe(200);
+    const id1 = c1.data.todo.id;
+    expect(c1.data.todo).toMatchObject({ status: "todo", assignee: "agent", priority: "high", assetIds: ["dom1"], tags: ["运维", "代理"] });
+
+    // Create a second todo for "me"
+    const c2 = await json(call("POST", "/api/todos", {
+      body: { title: "给 Bybit 卡片充值", assignee: "me", priority: "normal", tags: ["财务"] },
+    }));
+    expect(c2.status).toBe(200);
+    const id2 = c2.data.todo.id;
+
+    // Filters
+    const agentOnly = await json(call("GET", "/api/todos?assignee=agent&status=active", { token: readTok }));
+    expect(agentOnly.data.todos.map((t: any) => t.id)).toEqual([id1]);
+
+    const byAsset = await json(call("GET", "/api/todos?assetId=dom1", { token: readTok }));
+    expect(byAsset.data.todos.map((t: any) => t.id)).toEqual([id1]);
+
+    const byQuery = await json(call("GET", "/api/todos?q=Bybit", { token: readTok }));
+    expect(byQuery.data.todos.map((t: any) => t.id)).toEqual([id2]);
+
+    // Move to doing, then done with appended note, then reopen
+    const doing = await json(call("PATCH", `/api/todos/${id1}`, { token: tokens.write, body: { status: "doing" } }));
+    expect(doing.data.todo.status).toBe("doing");
+
+    const done = await json(call("POST", `/api/todos/${id1}/done`, { token: tokens.write, body: { note: "已切换 IPv6 出口，丢包归零" } }));
+    expect(done.data.todo.status).toBe("done");
+    expect(done.data.todo.completedAt).toBeTruthy();
+    expect(done.data.todo.note).toContain("先测路由");
+    expect(done.data.todo.note).toContain("丢包归零");
+
+    const activeAfterDone = await json(call("GET", "/api/todos?status=active", { token: readTok }));
+    expect(activeAfterDone.data.todos.map((t: any) => t.id)).toEqual([id2]);
+
+    // Backup preserves todos
+    const backupBytes = new Uint8Array(await (await call("GET", "/api/backup/download", { token: tokens.full })).arrayBuffer());
+    const parsedBackup = await readBackup(backupBytes);
+    expect(parsedBackup.data.todos?.length).toBe(2);
+
+    // Delete both and restore from backup
+    expect((await call("DELETE", `/api/todos/${id1}`, { token: tokens.full })).status).toBe(200);
+    expect((await call("DELETE", `/api/todos/${id2}`, { token: tokens.full })).status).toBe(200);
+    expect((await json(call("GET", "/api/todos", { token: readTok }))).data.todos.length).toBe(0);
+
+    const restored = await call("POST", "/api/backup/restore?mode=replace", { token: tokens.full, raw: backupBytes });
+    expect(restored.status).toBe(200);
+    expect((await json(call("GET", "/api/todos", { token: readTok }))).data.todos.length).toBe(2);
+
+    // Reopen works
+    const reopened = await json(call("POST", `/api/todos/${id1}/reopen`, { token: tokens.write }));
+    expect(reopened.data.todo.status).toBe("todo");
+    expect(reopened.data.todo.completedAt).toBeNull();
+  });
+
+  it("exposes Streamable HTTP MCP at /mcp with auth, initialize, tools/list, and todo tools", async () => {
+    const readTok = (await json(call("POST", "/api/tokens", { body: { name: "t-mcp-read", scope: "read" } }))).data.token as string;
+    const mcp = (body: unknown, token?: string) =>
+      app.fetch(new Request("http://test/mcp", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify(body),
+      }));
+
+    // Unauthenticated POST /mcp -> 401
+    expect((await mcp({ jsonrpc: "2.0", id: 1, method: "initialize" })).status).toBe(401);
+    // GET /mcp -> 405, DELETE /mcp -> 204
+    expect((await app.fetch(new Request("http://test/mcp", { method: "GET" }))).status).toBe(405);
+    expect((await app.fetch(new Request("http://test/mcp", { method: "DELETE" }))).status).toBe(204);
+
+    // Initialize + initialized notification
+    const init = await (await mcp({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }, tokens.full)).json();
+    expect(init.result.serverInfo.name).toBe("fangcun");
+    expect((await mcp({ jsonrpc: "2.0", method: "notifications/initialized" }, tokens.full)).status).toBe(202);
+
+    // tools/list includes both todo and asset tools
+    const list = await (await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" }, readTok)).json();
+    const names = list.result.tools.map((t: any) => t.name);
+    expect(names).toContain("list_todos");
+    expect(names).toContain("create_todo");
+    expect(names).toContain("complete_todo");
+    expect(names).toContain("list_assets");
+    expect(names).toContain("archive_asset");
+
+    // create_todo -> list_todos -> complete_todo -> delete_todo via /mcp
+    const created = await (await mcp({
+      jsonrpc: "2.0", id: 3, method: "tools/call",
+      params: { name: "create_todo", arguments: { title: "MCP 自动化巡检", assignee: "agent", priority: "high" } },
+    }, tokens.full)).json();
+    expect(created.result.isError).toBeUndefined();
+    const createdTodo = JSON.parse(created.result.content[0].text).todo;
+    expect(createdTodo.title).toBe("MCP 自动化巡检");
+
+    const listed = await (await mcp({
+      jsonrpc: "2.0", id: 4, method: "tools/call",
+      params: { name: "list_todos", arguments: { status: "active", assignee: "agent" } },
+    }, readTok)).json();
+    const todosRes = JSON.parse(listed.result.content[0].text).todos;
+    expect(todosRes.some((t: any) => t.id === createdTodo.id)).toBe(true);
+
+    const completed = await (await mcp({
+      jsonrpc: "2.0", id: 5, method: "tools/call",
+      params: { name: "complete_todo", arguments: { id: createdTodo.id, note: "全部节点正常" } },
+    }, tokens.full)).json();
+    expect(JSON.parse(completed.result.content[0].text).todo.status).toBe("done");
+
+    const deleted = await (await mcp({
+      jsonrpc: "2.0", id: 6, method: "tools/call",
+      params: { name: "delete_todo", arguments: { id: createdTodo.id } },
+    }, tokens.full)).json();
+    expect(JSON.parse(deleted.result.content[0].text).deleted.id).toBe(createdTodo.id);
   });
 });

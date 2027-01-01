@@ -5,9 +5,9 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { renderSVG } from "uqr";
 import { strToU8, zipSync } from "fflate";
 import {
-  csvToInputs, decide, diffAssets, doctor, jsonToInputs, mergeSettings, renewAsset, restoreKomariField, searchAssets,
+  actorLabel, csvToInputs, daysUntil, decide, diffAssets, doctor, jsonToInputs, mergeSettings, renewAsset, restoreKomariField, searchAssets, searchTodos,
   SCOPE_LABEL, todayIso, toCsv, toCsvByType, toIcs, ValidationError, ASSET_TYPES, APP_VERSION,
-  type Actor, type Asset, type AssetInput, type Capability, type Op, type Settings,
+  type Actor, type Asset, type AssetInput, type Capability, type Op, type Settings, type Todo, type TodoInput,
 } from "@fangcun/core";
 import {
   createAccessToken, createSession, findAccessToken, findSession, getUser, hashPassword, Limiter, newTotpSecret,
@@ -18,6 +18,7 @@ import type { BackupService } from "./backup";
 import type { CliproxyService } from "./cliproxyapi";
 import type { CloudflareService } from "./cloudflare";
 import type { KomariService } from "./komari";
+import { mountMcp } from "./mcp";
 import type { RatesService } from "./rates";
 import { HttpError, toPublic, type CommitResult, type Store } from "./store";
 
@@ -388,6 +389,75 @@ export function createApp({ store, komari, backup, rates, atoll, cloudflare, cli
     return c.json({ issues: doctor(store.all(), todayIso()) });
   });
 
+  // ---------- todos ----------
+  app.get("/api/todos", (c) => {
+    need(c, "read");
+    const today = todayIso();
+    const { status, assignee, priority, assetId, tag, dueWithinDays, q } = c.req.query();
+    let list = store.listTodos();
+    if (status === "active") list = list.filter((t) => t.status !== "done");
+    else if (status) list = list.filter((t) => t.status === status);
+    if (assignee) list = list.filter((t) => t.assignee === assignee);
+    if (priority) list = list.filter((t) => t.priority === priority);
+    if (assetId) list = list.filter((t) => t.assetIds.includes(assetId));
+    if (tag) list = list.filter((t) => t.tags.includes(tag));
+    if (dueWithinDays !== undefined && dueWithinDays !== "") {
+      const lim = Number(dueWithinDays);
+      if (Number.isFinite(lim)) list = list.filter((t) => t.status !== "done" && Boolean(t.dueAt) && daysUntil(t.dueAt!, today) <= lim);
+    }
+    if (q) {
+      const assetNames = new Map(store.list().map((a) => [a.id, a.name]));
+      list = searchTodos(list, q, assetNames);
+    }
+    return c.json({ todos: list, today });
+  });
+  app.get("/api/todos/:id", (c) => {
+    need(c, "read");
+    return c.json({ todo: store.mustGetTodo(c.req.param("id")) });
+  });
+  app.post("/api/todos", async (c) => {
+    const a = need(c, "write");
+    const input = await body<TodoInput>(c);
+    const src = a.kind === "user" ? "web" : `令牌「${a.name}」`;
+    const todo = store.createTodo(input, src);
+    store.audit(actorLabel(a), "todo-create", null, `新建待办「${todo.title}」`, null, null);
+    return c.json({ status: "applied", todo });
+  });
+  app.patch("/api/todos/:id", async (c) => {
+    const a = need(c, "write");
+    const patch = await body<Partial<Todo>>(c);
+    delete (patch as Record<string, unknown>).id;
+    const todo = store.updateTodo(c.req.param("id"), patch);
+    store.audit(actorLabel(a), "todo-update", null, `修改待办「${todo.title}」`, null, null);
+    return c.json({ status: "applied", todo });
+  });
+  app.post("/api/todos/:id/done", async (c) => {
+    const a = need(c, "write");
+    const cur = store.mustGetTodo(c.req.param("id"));
+    const extra = await c.req.json().catch(() => ({})) as { note?: string };
+    const appended = extra.note?.trim()
+      ? (cur.note ? `${cur.note}\n\n${extra.note.trim()}` : extra.note.trim())
+      : cur.note;
+    const todo = store.updateTodo(cur.id, { status: "done", note: appended });
+    store.audit(actorLabel(a), "todo-done", null, `完成待办「${todo.title}」`, null, null);
+    return c.json({ status: "applied", todo });
+  });
+  app.post("/api/todos/:id/reopen", (c) => {
+    const a = need(c, "write");
+    const todo = store.updateTodo(c.req.param("id"), { status: "todo", completedAt: null });
+    store.audit(actorLabel(a), "todo-reopen", null, `重开待办「${todo.title}」`, null, null);
+    return c.json({ status: "applied", todo });
+  });
+  app.delete("/api/todos/:id", (c) => {
+    const a = need(c, "write");
+    const deleted = store.deleteTodo(c.req.param("id"));
+    store.audit(actorLabel(a), "todo-delete", null, `删除待办「${deleted.title}」`, null, null);
+    return c.json({ status: "applied", deleted });
+  });
+
+  // ---------- remote MCP (Streamable HTTP JSON-RPC 2.0) ----------
+  mountMcp(app);
+
   // ---------- settings ----------
   app.get("/api/settings", (c) => {
     need(c, "read");
@@ -699,7 +769,7 @@ export function createApp({ store, komari, backup, rates, atoll, cloudflare, cli
     const types: Record<string, string> = { js: "text/javascript", css: "text/css", svg: "image/svg+xml", png: "image/png", woff2: "font/woff2", woff: "font/woff", html: "text/html; charset=utf-8", ico: "image/x-icon", json: "application/json" };
     app.get("*", (c) => {
       const path = decodeURIComponent(new URL(c.req.url).pathname);
-      if (path.startsWith("/api/")) return c.json({ error: "Not found" }, 404);
+      if (path.startsWith("/api/") || path === "/mcp") return c.json({ error: "Not found" }, 404);
       const file = join(webDir, path);
       if (file.startsWith(webDir) && path !== "/" && existsSync(file) && !file.endsWith("/")) {
         try {

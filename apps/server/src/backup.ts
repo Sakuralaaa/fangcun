@@ -37,7 +37,15 @@ export class BackupService {
   dataDoc(): DataDoc {
     // CLIProxyAPI: only 关注 and binds (connection id + name, account id, provider, email); never a token or an address
     const cliproxyapi = readCpaPrefs(this.store);
-    return { schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), assets: this.store.all(), settings: this.store.settings(), ...(cliproxyapi.length ? { cliproxyapi } : {}) };
+    const todos = this.store.listTodos();
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
+      assets: this.store.all(),
+      settings: this.store.settings(),
+      ...(cliproxyapi.length ? { cliproxyapi } : {}),
+      ...(todos.length ? { todos } : {}),
+    };
   }
 
   async build(): Promise<Uint8Array> {
@@ -66,6 +74,7 @@ export class BackupService {
     }
     // 关注 / 绑定 of CLIProxyAPI accounts: replace swaps them, merge adds the backup's on top
     if (mode === "replace" || b.data.cliproxyapi?.length) importCpaPrefs(this.store, b.data.cliproxyapi ?? [], mode);
+    if (mode === "replace" || b.data.todos?.length) this.store.importTodos(b.data.todos ?? [], mode);
     for (const [p, data] of Object.entries(b.attachments)) {
       const [assetId, name] = p.split("/");
       const target = this.attachmentPath(assetId, name);

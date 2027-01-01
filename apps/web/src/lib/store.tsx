@@ -1,4 +1,4 @@
-import { buildAtollView, buildCloudflareView, DEFAULT_SETTINGS, focusPatch, normalizeAsset, prefFor, type CpaPref, renewAsset, restoreKomariField, markOverrides, type AtollSnapshot, type AtollView, type CfSection, type CfSectionState, type CfSnapshot, type CfView, type PingState, type Settings } from "@fangcun/core";
+import { buildAtollView, buildCloudflareView, compareTodos, DEFAULT_SETTINGS, focusPatch, normalizeAsset, normalizeTodo, prefFor, type CpaPref, renewAsset, restoreKomariField, markOverrides, type AtollSnapshot, type AtollView, type CfSection, type CfSectionState, type CfSnapshot, type CfView, type PingState, type Settings, type Todo, type TodoInput } from "@fangcun/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { demoAssets, demoAtollInfo, demoAtollSnapshot, demoCfInfo, demoCfSnapshot, demoCliproxy, demoKomariInfo, demoSettings, demoStatus, DEMO_TODAY } from "../data/mock";
 import type { Asset, CliproxyConnection, QuotaAccount, StatusMap } from "../data/types";
@@ -29,6 +29,7 @@ interface Ctx {
   demo: boolean;
   me: Me | null;
   assets: Asset[];
+  todos: Todo[];
   settings: Settings;
   status: StatusMap;
   statusAt: string | null;
@@ -54,7 +55,13 @@ interface Ctx {
   loading: boolean;
   backupError: string | null;
   reload: () => Promise<void>;
+  reloadTodos: () => Promise<void>;
   refreshStatus: () => Promise<void>;
+  createTodo: (input: TodoInput) => Promise<Todo | null>;
+  updateTodo: (id: string, patch: Partial<Todo>) => Promise<Todo | null>;
+  completeTodo: (id: string, note?: string) => Promise<Todo | null>;
+  reopenTodo: (id: string) => Promise<Todo | null>;
+  deleteTodo: (id: string) => Promise<void>;
   create: (a: Partial<Asset>) => Promise<Asset | null>;
   update: (id: string, patch: Partial<Asset>) => Promise<Asset | null>;
   renew: (id: string, opts?: { amount?: number; note?: string }) => Promise<void>;
@@ -82,6 +89,7 @@ export function DataProvider({ me: initialMe, children }: { me: Me | null; child
   if (demo) setToday(DEMO_TODAY);
   const [me, setMe] = useState<Me | null>(initialMe);
   const [assets, setAssets] = useState<Asset[]>(demo ? demoAssets : []);
+  const [todos, setTodos] = useState<Todo[]>([]);
   const [settings, setSettings] = useState<Settings>(demo ? demoSettings : DEFAULT_SETTINGS);
   const [status, setStatus] = useState<StatusMap>(demo ? demoStatus : {});
   const [statusAt, setStatusAt] = useState<string | null>(demo ? demoKomariInfo.lastSync : null);
@@ -148,19 +156,27 @@ export function DataProvider({ me: initialMe, children }: { me: Me | null; child
     }
   }, [demo, cpx.prefs, toast]);
 
+  const reloadTodos = useCallback(async () => {
+    if (demo) return;
+    const r = await get<{ todos: Todo[] }>("/api/todos").catch(() => null);
+    if (r) setTodos(r.todos);
+  }, [demo]);
+
   const reload = useCallback(async () => {
     if (demo) return;
     reloadAtoll().catch(() => {});
     reloadCliproxy().catch(() => {});
     reloadCloudflare().catch(() => {});
-    const [a, s, k, b] = await Promise.all([
+    const [a, t, s, k, b] = await Promise.all([
       get<{ assets: Asset[]; today: string }>("/api/assets"),
+      get<{ todos: Todo[] }>("/api/todos").catch(() => ({ todos: [] })),
       get<{ settings: Settings }>("/api/settings"),
       get<KomariInfo>("/api/komari/info").catch(() => null),
       get<{ lastError: string | null }>("/api/backup/status").catch(() => null),
     ]);
     setToday(a.today);
     setAssets(a.assets);
+    setTodos(t.todos);
     setSettings(s.settings);
     setKomari(k);
     setBackupError(b?.lastError ?? null);
@@ -259,6 +275,97 @@ export function DataProvider({ me: initialMe, children }: { me: Me | null; child
     toast("已恢复为 Komari 的值");
   }, [demo, assets, applyResult, toast]);
 
+  const upsertTodoState = useCallback((t: Todo) => {
+    setTodos((list) => {
+      const next = list.some((x) => x.id === t.id) ? list.map((x) => (x.id === t.id ? t : x)) : [...list, t];
+      return next.sort(compareTodos);
+    });
+    return t;
+  }, []);
+
+  const createTodo = useCallback(async (input: TodoInput) => {
+    if (demo) {
+      const t = upsertTodoState(normalizeTodo({ ...input, source: "web" }));
+      toast("已添加待办");
+      return t;
+    }
+    try {
+      const r = await post<{ todo: Todo }>("/api/todos", input);
+      toast("已添加待办");
+      return upsertTodoState(r.todo);
+    } catch (e) {
+      toast((e as Error).message, "err");
+      return null;
+    }
+  }, [demo, upsertTodoState, toast]);
+
+  const updateTodo = useCallback(async (id: string, patch: Partial<Todo>) => {
+    if (demo) {
+      const before = todos.find((x) => x.id === id);
+      if (!before) return null;
+      return upsertTodoState(normalizeTodo({ ...before, ...patch, id: before.id, createdAt: before.createdAt }));
+    }
+    try {
+      const r = await api<{ todo: Todo }>("PATCH", `/api/todos/${encodeURIComponent(id)}`, patch);
+      return upsertTodoState(r.todo);
+    } catch (e) {
+      toast((e as Error).message, "err");
+      return null;
+    }
+  }, [demo, todos, upsertTodoState, toast]);
+
+  const completeTodo = useCallback(async (id: string, note?: string) => {
+    if (demo) {
+      const before = todos.find((x) => x.id === id);
+      if (!before) return null;
+      const mergedNote = note?.trim() ? (before.note ? `${before.note}\n\n${note.trim()}` : note.trim()) : before.note;
+      const t = upsertTodoState(normalizeTodo({ ...before, status: "done", note: mergedNote }));
+      toast("已完成待办");
+      return t;
+    }
+    try {
+      const r = await post<{ todo: Todo }>(`/api/todos/${encodeURIComponent(id)}/done`, note ? { note } : {});
+      toast("已完成待办");
+      return upsertTodoState(r.todo);
+    } catch (e) {
+      toast((e as Error).message, "err");
+      return null;
+    }
+  }, [demo, todos, upsertTodoState, toast]);
+
+  const reopenTodo = useCallback(async (id: string) => {
+    if (demo) {
+      const before = todos.find((x) => x.id === id);
+      if (!before) return null;
+      const t = upsertTodoState(normalizeTodo({ ...before, status: "todo", completedAt: null }));
+      toast("已重开待办");
+      return t;
+    }
+    try {
+      const r = await post<{ todo: Todo }>(`/api/todos/${encodeURIComponent(id)}/reopen`);
+      toast("已重开待办");
+      return upsertTodoState(r.todo);
+    } catch (e) {
+      toast((e as Error).message, "err");
+      return null;
+    }
+  }, [demo, todos, upsertTodoState, toast]);
+
+  const deleteTodo = useCallback(async (id: string) => {
+    if (demo) {
+      setTodos((list) => list.filter((x) => x.id !== id));
+      toast("已删除待办");
+      return;
+    }
+    try {
+      await api("DELETE", `/api/todos/${encodeURIComponent(id)}`);
+      setTodos((list) => list.filter((x) => x.id !== id));
+      toast("已删除待办");
+    } catch (e) {
+      toast((e as Error).message, "err");
+    }
+  }, [demo, toast]);
+
   const saveSettings = useCallback(async (s: Settings) => {
     if (demo) { setSettings(s); return; }
     const r = await api<{ settings: Settings }>("PUT", "/api/settings", s);
@@ -270,9 +377,9 @@ export function DataProvider({ me: initialMe, children }: { me: Me | null; child
   const cfView = useMemo(() => buildCloudflareView(assets, settings.cloudflare.enabled ? cfSnap : null, atollView), [assets, cfSnap, settings.cloudflare.enabled, atollView]);
 
   const value = useMemo<Ctx>(() => ({
-    demo, me, assets, settings, status, statusAt, pingState, komari, atoll, atollSnap, atollView, reloadAtoll, cf, cfSnap, cfView, reloadCloudflare, cpx, reloadCliproxy, setCpx, setCpaPref, loading, backupError, reload, refreshStatus,
-    create, update, renew, setFocus, archive, unarchive, remove, restoreField, saveSettings, toast, setMe,
-  }), [demo, me, assets, settings, status, statusAt, pingState, komari, atoll, atollSnap, atollView, reloadAtoll, cf, cfSnap, cfView, reloadCloudflare, cpx, reloadCliproxy, setCpx, setCpaPref, loading, backupError, reload, refreshStatus, create, update, renew, setFocus, archive, unarchive, remove, restoreField, saveSettings, toast]);
+    demo, me, assets, todos, settings, status, statusAt, pingState, komari, atoll, atollSnap, atollView, reloadAtoll, cf, cfSnap, cfView, reloadCloudflare, cpx, reloadCliproxy, setCpx, setCpaPref, loading, backupError, reload, reloadTodos, refreshStatus,
+    create, update, renew, setFocus, archive, unarchive, remove, restoreField, createTodo, updateTodo, completeTodo, reopenTodo, deleteTodo, saveSettings, toast, setMe,
+  }), [demo, me, assets, todos, settings, status, statusAt, pingState, komari, atoll, atollSnap, atollView, reloadAtoll, cf, cfSnap, cfView, reloadCloudflare, cpx, reloadCliproxy, setCpx, setCpaPref, loading, backupError, reload, reloadTodos, refreshStatus, create, update, renew, setFocus, archive, unarchive, remove, restoreField, createTodo, updateTodo, completeTodo, reopenTodo, deleteTodo, saveSettings, toast]);
 
   return (
     <C.Provider value={value}>

@@ -1,6 +1,6 @@
 import { searchAssets, TYPE_LABEL } from "@fangcun/core";
 import clsx from "clsx";
-import { Archive, Boxes, CreditCard, FileText, Gauge, KeyRound, LayoutDashboard, Moon, Plus, Search, Server, Settings, Sun, Wallet, X } from "lucide-react";
+import { Archive, Boxes, CheckSquare, CreditCard, FileText, Gauge, KeyRound, LayoutDashboard, Moon, Plus, Search, Server, Settings, Sun, Wallet, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dueLabel, perCycle, urgency } from "../lib/fmt";
 import { useData } from "../lib/store";
@@ -23,6 +23,7 @@ export function CommandPalette({
   onNav,
   onSelectAsset,
   onAddAsset,
+  onAddTodo,
   dark,
   onTheme,
 }: {
@@ -31,10 +32,11 @@ export function CommandPalette({
   onNav: (path: string) => void;
   onSelectAsset: (id: string) => void;
   onAddAsset: () => void;
+  onAddTodo?: () => void;
   dark: boolean;
   onTheme: () => void;
 }) {
-  const { assets } = useData();
+  const { assets, todos } = useData();
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -60,6 +62,15 @@ export function CommandPalette({
         keywords: "add new create 添加 新建 资产",
         onSelect: () => { onClose(); onAddAsset(); },
       },
+      ...(onAddTodo ? [{
+        id: "act-add-todo",
+        group: "操作" as const,
+        title: "新建待办",
+        subtitle: "记一条任务或指派给 Agent",
+        icon: <span className="grid size-7 place-items-center rounded-[8px] bg-accent-soft text-accent"><CheckSquare size={14} /></span>,
+        keywords: "todo task new add 新建 待办 任务 agent",
+        onSelect: () => { onClose(); onAddTodo(); },
+      }] : []),
       {
         id: "act-theme",
         group: "操作",
@@ -73,8 +84,10 @@ export function CommandPalette({
 
     const activeCount = assets.filter((a) => !a.archivedAt).length;
     const archivedCount = assets.length - activeCount;
+    const activeTodoCount = todos.filter((t) => t.status !== "done").length;
     const pages: CommandItem[] = [
       { id: "pg-overview", group: "页面", title: "总览", subtitle: "即将到期与卡片预留概览", icon: <PageIcon icon={LayoutDashboard} />, keywords: "overview home 总览 首页", onSelect: () => { onNav("/overview"); onClose(); } },
+      { id: "pg-todos", group: "页面", title: "待办面板", subtitle: activeTodoCount ? `${activeTodoCount} 项进行中 · 支持看板与 Agent 接入` : "看板、清单与 Agent 协作", icon: <PageIcon icon={CheckSquare} />, keywords: "todo todos board kanban task agent mcp 待办 看板 任务", onSelect: () => { onNav("/todos"); onClose(); } },
       { id: "pg-cards", group: "页面", title: "卡片预留提醒", subtitle: "查看每张卡需要留多少钱与扣费推演", icon: <PageIcon icon={CreditCard} />, keywords: "card reserve balance payment 卡片 预留 余额 充值 扣费 留多少钱", onSelect: () => { onNav("/costs/cards"); onClose(); } },
       { id: "pg-costs", group: "页面", title: "费用明细", subtitle: "按币种与类型汇总每月支出", icon: <PageIcon icon={Wallet} />, keywords: "costs billing expense 费用 支出 账单", onSelect: () => { onNav("/costs"); onClose(); } },
       { id: "pg-assets", group: "页面", title: "全部资产", subtitle: `共 ${activeCount} 项在用资产`, icon: <PageIcon icon={Boxes} />, keywords: "assets 资产 列表", onSelect: () => { onNav("/assets"); onClose(); } },
@@ -117,7 +130,7 @@ export function CommandPalette({
       ...pages.filter(matchCmd),
       ...actions.filter(matchCmd),
     ];
-  }, [q, assets, dark, onAddAsset, onClose, onNav, onSelectAsset, onTheme]);
+  }, [q, assets, todos, dark, onAddAsset, onAddTodo, onClose, onNav, onSelectAsset, onTheme]);
 
   useEffect(() => { setIdx(0); }, [q]);
 

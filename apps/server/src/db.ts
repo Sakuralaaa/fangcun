@@ -46,6 +46,18 @@ const MIGRATIONS: string[] = [
      starred INTEGER NOT NULL DEFAULT 0, asset_id TEXT, member TEXT, updated_at TEXT NOT NULL,
      PRIMARY KEY (connection_id, account_id)
    );`,
+  // v0.1.18: 待办面板 (personal & Agent tasks linked to assets).
+  `CREATE TABLE todos (
+     id TEXT PRIMARY KEY,
+     status TEXT NOT NULL,
+     priority TEXT NOT NULL,
+     assignee TEXT NOT NULL,
+     due_at TEXT,
+     data TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE INDEX todos_status ON todos(status);
+   CREATE INDEX todos_due ON todos(due_at);`,
 ];
 
 export type DB = DatabaseSync;
