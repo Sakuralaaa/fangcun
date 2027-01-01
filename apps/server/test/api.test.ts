@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readBackup } from "@fangcun/core";
+import { doctor, monthlyByCurrency, readBackup, toIcs } from "@fangcun/core";
 import { createApp } from "../src/app";
 import { totpAt } from "../src/auth";
 import { BackupService } from "../src/backup";
@@ -318,5 +318,54 @@ describe("关注 / 置顶", () => {
     const b = await readBackup(new Uint8Array(await (await call("GET", "/api/backup/download", { token: tokens.full })).arrayBuffer()));
     expect(b.manifest.schemaVersion).toBe(3);
     expect(b.data.assets.find((a) => a.id === "dom1")).toMatchObject({ starred: true, pinned: false });
+  });
+});
+
+describe("归档 / 取消归档", () => {
+  it("archives an expired server permanently while excluding it from spend, ics, and doctor alerts", async () => {
+    await call("POST", "/api/assets", {
+      token: tokens.full,
+      body: { id: "arch1", type: "server", name: "old-hk-01", price: 9.99, currency: "CNY", cycle: "month", expiresAt: "2026-01-01", autoRenew: true },
+    });
+    await call("POST", "/api/assets", {
+      token: tokens.full,
+      body: { id: "arch_doc", type: "document", name: "old-hk-01 · NQ", cycle: "once", related: ["arch1"] },
+    });
+
+    // Before archive: shows up in doctor expired errors, monthly spend, and ICS
+    expect(doctor(store.list(), "2027-01-01").some((i) => i.assetId === "arch1" && i.code === "expired")).toBe(true);
+    expect(monthlyByCurrency(store.list()).CNY).toBeCloseTo(9.99, 2);
+    expect(toIcs(store.list())).toContain("old-hk-01");
+
+    // Archive via API
+    const ar = await json(call("POST", "/api/assets/arch1/archive", { token: tokens.full }));
+    expect(ar.status).toBe(200);
+    expect(ar.data.assets[0].archivedAt).toBeTruthy();
+    expect(ar.data.assets[0].expiresAt).toBe("2026-01-01"); // original expiry preserved
+    expect(ar.data.assets[0].price).toBe(9.99);             // original price preserved
+    expect((await json(call("POST", "/api/assets/arch1/archive", { token: tokens.full }))).data.status).toBe("unchanged");
+
+    // Query filters work
+    const onlyArch = await json(call("GET", "/api/assets?archived=only", { token: tokens.full }));
+    expect(onlyArch.data.assets.map((a: any) => a.id)).toEqual(["arch1"]);
+    const activeOnly = await json(call("GET", "/api/assets?archived=0", { token: tokens.full }));
+    expect(activeOnly.data.assets.some((a: any) => a.id === "arch1")).toBe(false);
+
+    // Excluded from doctor expired errors (and linked doc has no broken-link), monthly spend, and ICS
+    const issues = doctor(store.list(), "2027-01-01");
+    expect(issues.some((i) => i.assetId === "arch1")).toBe(false);
+    expect(issues.some((i) => i.assetId === "arch_doc" && i.code === "broken-link")).toBe(false);
+    expect(monthlyByCurrency(store.list()).CNY ?? 0).toBe(0);
+    expect(toIcs(store.list())).not.toContain("old-hk-01");
+
+    // Backup preserves archivedAt
+    const b = await readBackup(new Uint8Array(await (await call("GET", "/api/backup/download", { token: tokens.full })).arrayBuffer()));
+    expect(b.data.assets.find((a) => a.id === "arch1")?.archivedAt).toBeTruthy();
+
+    // Unarchive restores cleanly
+    const un = await json(call("POST", "/api/assets/arch1/unarchive", { token: tokens.full }));
+    expect(un.status).toBe(200);
+    expect(un.data.assets[0].archivedAt).toBeNull();
+    expect(doctor(store.list(), "2027-01-01").some((i) => i.assetId === "arch1" && i.code === "expired")).toBe(true);
   });
 });

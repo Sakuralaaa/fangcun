@@ -142,6 +142,7 @@ export function findLinkedCards(asset: Asset, allAssets: Asset[]): Asset[] {
   return allAssets.filter(
     (c) =>
       !c.deletedAt &&
+      !c.archivedAt &&
       c.type === "payment" &&
       c.payment?.status !== "closed" &&
       (asset.related.includes(c.id) || c.related.includes(asset.id)),
@@ -153,6 +154,7 @@ export function findAssetsForCard(card: Asset, allAssets: Asset[]): Asset[] {
   return allAssets.filter(
     (a) =>
       !a.deletedAt &&
+      !a.archivedAt &&
       a.id !== card.id &&
       a.type !== "payment" &&
       (card.related.includes(a.id) || a.related.includes(card.id)),
@@ -169,7 +171,7 @@ function addCur(map: Record<string, number>, cur: string, amount: number) {
 const OVERDUE_LOOKBACK = 14;
 
 export function collectAssetCharges(asset: Asset, today: string, windowDays: number): CardCharge[] {
-  if (asset.deletedAt || asset.type === "payment") return [];
+  if (asset.deletedAt || asset.archivedAt || asset.type === "payment") return [];
   const endDate = addDays(today, windowDays);
   const out: CardCharge[] = [];
 
@@ -227,7 +229,7 @@ export function collectAssetCharges(asset: Asset, today: string, windowDays: num
 
 /** Collect recurring card fee charges (e.g. $1/month card maintenance fee) within the window. */
 function collectCardFeeCharges(card: Asset, today: string, windowDays: number): CardCharge[] {
-  if (card.deletedAt || card.type !== "payment" || card.payment?.status === "closed") return [];
+  if (card.deletedAt || card.archivedAt || card.type !== "payment" || card.payment?.status === "closed") return [];
   if (!card.price || card.price <= 0 || card.cycle === "once") return [];
   const months = CYCLE_MONTHS[card.cycle];
   if (!months) return [];
@@ -295,7 +297,7 @@ export function computeCardReserves(
 ): CardReservesReport {
   const windowDays = opts.windowDays ?? 30;
   const includeManual = opts.includeManual ?? true;
-  const activeAssets = assets.filter((a) => !a.deletedAt);
+  const activeAssets = assets.filter((a) => !a.deletedAt && !a.archivedAt);
   const paymentCards = activeAssets.filter((a) => a.type === "payment" && a.payment && a.payment.status !== "closed");
 
   const assignedAssetIds = new Set<string>();

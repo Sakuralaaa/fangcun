@@ -1,6 +1,6 @@
 import { searchAssets, TYPE_LABEL } from "@fangcun/core";
 import clsx from "clsx";
-import { Boxes, CreditCard, FileText, Gauge, KeyRound, LayoutDashboard, Moon, Plus, Search, Server, Settings, Sun, Wallet, X } from "lucide-react";
+import { Archive, Boxes, CreditCard, FileText, Gauge, KeyRound, LayoutDashboard, Moon, Plus, Search, Server, Settings, Sun, Wallet, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { dueLabel, perCycle, urgency } from "../lib/fmt";
 import { useData } from "../lib/store";
@@ -71,11 +71,14 @@ export function CommandPalette({
       },
     ];
 
+    const activeCount = assets.filter((a) => !a.archivedAt).length;
+    const archivedCount = assets.length - activeCount;
     const pages: CommandItem[] = [
       { id: "pg-overview", group: "页面", title: "总览", subtitle: "即将到期与卡片预留概览", icon: <PageIcon icon={LayoutDashboard} />, keywords: "overview home 总览 首页", onSelect: () => { onNav("/overview"); onClose(); } },
       { id: "pg-cards", group: "页面", title: "卡片预留提醒", subtitle: "查看每张卡需要留多少钱与扣费推演", icon: <PageIcon icon={CreditCard} />, keywords: "card reserve balance payment 卡片 预留 余额 充值 扣费 留多少钱", onSelect: () => { onNav("/costs/cards"); onClose(); } },
       { id: "pg-costs", group: "页面", title: "费用明细", subtitle: "按币种与类型汇总每月支出", icon: <PageIcon icon={Wallet} />, keywords: "costs billing expense 费用 支出 账单", onSelect: () => { onNav("/costs"); onClose(); } },
-      { id: "pg-assets", group: "页面", title: "全部资产", subtitle: `共 ${assets.length} 项资产`, icon: <PageIcon icon={Boxes} />, keywords: "assets 资产 列表", onSelect: () => { onNav("/assets"); onClose(); } },
+      { id: "pg-assets", group: "页面", title: "全部资产", subtitle: `共 ${activeCount} 项在用资产`, icon: <PageIcon icon={Boxes} />, keywords: "assets 资产 列表", onSelect: () => { onNav("/assets"); onClose(); } },
+      ...(archivedCount > 0 ? [{ id: "pg-archived", group: "页面" as const, title: "已归档资产", subtitle: `共 ${archivedCount} 项已停用归档`, icon: <PageIcon icon={Archive} />, keywords: "archived archive 归档 停用 历史", onSelect: () => { onNav("/assets?type=archived"); onClose(); } }] : []),
       { id: "pg-servers", group: "页面", title: "服务器探针", subtitle: "Komari 节点状态与带宽", icon: <PageIcon icon={Server} />, keywords: "servers vps komari 服务器 探针", onSelect: () => { onNav("/servers"); onClose(); } },
       { id: "pg-quota", group: "页面", title: "额度监控", subtitle: "CLIProxyAPI 账号剩余额度", icon: <PageIcon icon={Gauge} />, keywords: "quota cliproxyapi 额度 用量", onSelect: () => { onNav("/quota"); onClose(); } },
       { id: "pg-accounts", group: "页面", title: "账号", subtitle: "控制台与登录账号", icon: <PageIcon icon={KeyRound} />, keywords: "accounts 账号 登录", onSelect: () => { onNav("/assets?type=account"); onClose(); } },
@@ -83,17 +86,19 @@ export function CommandPalette({
       { id: "pg-settings", group: "页面", title: "设置", subtitle: "汇率、备份、集成与令牌", icon: <PageIcon icon={Settings} />, keywords: "settings 设置 汇率 备份", onSelect: () => { onNav("/settings"); onClose(); } },
     ];
 
-    const matchedAssets = (trimmed ? searchAssets(assets, trimmed) : assets.slice(0, 8)).slice(0, 12).map<CommandItem>((a) => {
+    const matchedAssets = (trimmed ? searchAssets(assets, trimmed) : assets.filter((a) => !a.archivedAt).slice(0, 8)).slice(0, 12).map<CommandItem>((a) => {
       const u = urgency(a);
       return {
         id: `asset-${a.id}`,
         group: "资产",
         title: a.name,
-        subtitle: [TYPE_LABEL[a.type], a.payment?.last4 ? `···· ${a.payment.last4}` : null, a.subtitle || a.provider].filter(Boolean).join(" · "),
+        subtitle: [TYPE_LABEL[a.type], a.archivedAt ? "已归档" : null, a.payment?.last4 ? `···· ${a.payment.last4}` : null, a.subtitle || a.provider].filter(Boolean).join(" · "),
         right: (
           <span className="flex items-center gap-2.5 text-xs tnum">
             {a.price > 0 && <span className="text-muted">{perCycle(a)}</span>}
-            {a.expiresAt && <span className={clsx(u === "crit" || u === "warn" ? "font-semibold" : "", urgencyText[u])}>{dueLabel(a)}</span>}
+            {a.archivedAt
+              ? <span className="text-subtle">已归档</span>
+              : a.expiresAt && <span className={clsx(u === "crit" || u === "warn" ? "font-semibold" : "", urgencyText[u])}>{dueLabel(a)}</span>}
           </span>
         ),
         icon: <TypeIcon type={a.type} size="sm" tinted />,

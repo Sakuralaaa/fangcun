@@ -186,8 +186,10 @@ export function createApp({ store, komari, backup, rates, atoll, cloudflare, cli
   // ---------- assets ----------
   app.get("/api/assets", (c) => {
     need(c, "read");
-    const { type, q, deleted, tag, starred, pinned } = c.req.query();
+    const { type, q, deleted, tag, starred, pinned, archived } = c.req.query();
     let list = store.list({ deleted: deleted === "1" });
+    if (archived === "only") list = list.filter((a) => Boolean(a.archivedAt));
+    else if (archived === "0" || archived === "false") list = list.filter((a) => !a.archivedAt);
     if (type) list = list.filter((a) => a.type === type);
     if (starred === "1") list = list.filter((a) => a.starred);
     if (pinned === "1") list = list.filter((a) => a.pinned);
@@ -270,6 +272,23 @@ export function createApp({ store, komari, backup, rates, atoll, cloudflare, cli
     const { key } = await body<{ key: string }>(c);
     const after = { ...restoreKomariField(before, key), updatedAt: new Date().toISOString() };
     return respond(c, store.commit(a, [{ op: "put", id: before.id, before, after }], `恢复 Komari 的值「${before.name}」${key}`, "update"));
+  });
+
+  // archive (permanent retention without renewal alerts or recurring spend)
+  app.post("/api/assets/:id/archive", (c) => {
+    const a = need(c, "write");
+    const before = store.resolve(c.req.param("id"));
+    if (before.archivedAt) return c.json({ status: "unchanged", assets: [toPublic(before)] });
+    const now = new Date().toISOString();
+    const after = store.prepare({ ...before, archivedAt: now }, before);
+    return respond(c, store.commit(a, [{ op: "put", id: before.id, before, after }], `归档「${before.name}」`, "archive"));
+  });
+  app.post("/api/assets/:id/unarchive", (c) => {
+    const a = need(c, "write");
+    const before = store.resolve(c.req.param("id"));
+    if (!before.archivedAt) return c.json({ status: "unchanged", assets: [toPublic(before)] });
+    const after = store.prepare({ ...before, archivedAt: null }, before);
+    return respond(c, store.commit(a, [{ op: "put", id: before.id, before, after }], `取消归档「${before.name}」`, "unarchive"));
   });
 
   // trash

@@ -145,6 +145,7 @@ export function normalizeAsset(input: AssetInput & Partial<Asset>, now = new Dat
     attachments: input.attachments ?? [],
     createdAt: input.createdAt ?? now,
     updatedAt: now,
+    archivedAt: input.archivedAt ?? null,
     deletedAt: input.deletedAt ?? null,
   };
   if (a.id === a.accountId) a.accountId = null;

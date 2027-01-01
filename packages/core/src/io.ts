@@ -159,7 +159,7 @@ export function toIcs(assets: Asset[], stamp = new Date().toISOString()): string
   const dt = stamp.replace(/[-:]/g, "").replace(/\.\d+/, "");
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Fangcun//Renewals//ZH", "CALSCALE:GREGORIAN", "X-WR-CALNAME:方寸 · 续费日历"];
   for (const a of assets) {
-    if (!a.expiresAt || a.deletedAt) continue;
+    if (!a.expiresAt || a.deletedAt || a.archivedAt) continue;
     const end = new Date(Date.parse(a.expiresAt) + 86_400_000).toISOString().slice(0, 10);
     const desc = [`${TYPE_LABEL[a.type]} · ${a.provider ?? ""}`, perCycle(a), a.autoRenew ? "自动续费" : "需手动续费", a.note ?? ""].filter(Boolean).join("\n");
     lines.push(
@@ -190,13 +190,14 @@ export interface DoctorIssue { level: "error" | "warn" | "info"; code: string; a
 
 /** `fangcun doctor`: missing fields, duplicates, lapsed and unlinked assets. */
 export function doctor(assets: Asset[], today: string): DoctorIssue[] {
-  const live = assets.filter((a) => !a.deletedAt);
-  const ids = new Set(live.map((a) => a.id));
+  const allLive = assets.filter((a) => !a.deletedAt);
+  const live = allLive.filter((a) => !a.archivedAt);
+  const ids = new Set(allLive.map((a) => a.id));
   const issues: DoctorIssue[] = [];
   const add = (a: Asset, level: DoctorIssue["level"], code: string, message: string) => issues.push({ level, code, assetId: a.id, name: a.name, message });
   const seen = new Map<string, Asset>();
   const linked = new Set<string>();
-  for (const a of live) { a.related.forEach((r) => linked.add(r)); if (a.accountId) linked.add(a.accountId); }
+  for (const a of allLive) { a.related.forEach((r) => linked.add(r)); if (a.accountId) linked.add(a.accountId); }
   for (const a of live) {
     const d = daysUntil(a.expiresAt, today);
     if (d < 0 && !(a.type === "payment" && a.payment?.status === "closed")) add(a, "error", "expired", `已过期 ${-d} 天，未标记续费或删除`);

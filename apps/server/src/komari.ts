@@ -182,7 +182,7 @@ export class KomariService {
     const updated: string[] = [];
     const bound = new Set<string>();
     for (const a of this.store.list()) {
-      if (!a.komari) continue;
+      if (!a.komari || a.archivedAt) continue;
       bound.add(a.komari.uuid);
       const c = byId.get(a.komari.uuid);
       if (!c) continue;

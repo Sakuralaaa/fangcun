@@ -239,7 +239,7 @@ function knownIps(assets: Asset[], atoll?: AtollView | null): Map<string, string
   const out = new Map<string, string[]>();
   const atollById = new Map((atoll?.servers ?? []).map((x) => [x.id, x]));
   for (const a of assets) {
-    if (a.type !== "server" || a.deletedAt) continue;
+    if (a.type !== "server" || a.deletedAt || a.archivedAt) continue;
     const ips = new Set(assetIps(a));
     const m = atoll?.match.get(a.id);
     const srv = m?.serverId && m.via !== "manual-missing" ? atollById.get(m.serverId) : undefined;
@@ -261,7 +261,7 @@ const toYmd = (v?: string | null) => (v ? v.slice(0, 10) : null);
 /** Build every link at once. Pure: same assets + snapshot (+ Atoll view) → same view. */
 export function buildCloudflareView(assets: Asset[], snap: CfSnapshot | null | undefined, atoll?: AtollView | null): CfView {
   const zones = snap?.zones ?? [];
-  const live = assets.filter((a) => !a.deletedAt);
+  const live = assets.filter((a) => !a.deletedAt && !a.archivedAt);
   const domains = live.filter((a) => a.type === "domain");
   const ips = knownIps(live, atoll);
   const idx = ipIndex(ips);

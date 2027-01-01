@@ -34,7 +34,7 @@ export function Servers({ onSelect }: { onSelect: (id: string) => void }) {
   const [tab, setTab] = useState(ALL);
   const st = (a: Asset) => (a.komari ? status[a.komari.uuid] : undefined);
 
-  const servers = assets.filter((a) => a.type === "server")
+  const servers = assets.filter((a) => a.type === "server" && !a.archivedAt)
     // 关注 first (置顶 before other starred), then online, then by expiry
     .sort((a, b) => Number(b.starred) - Number(a.starred) || Number(b.pinned) - Number(a.pinned) || Number(!!st(b)?.online) - Number(!!st(a)?.online) || remindDays(a) - remindDays(b));
 

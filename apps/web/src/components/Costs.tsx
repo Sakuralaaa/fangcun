@@ -78,7 +78,7 @@ export function Costs({
 
   const byCur = monthlyByCurrency(allBilled);
   const total = displayTotal(byCur, disp);
-  const next30 = assets.filter((a) => a.price > 0 && daysUntil(a.expiresAt) >= 0 && daysUntil(a.expiresAt) <= 30);
+  const next30 = assets.filter((a) => !a.archivedAt && a.price > 0 && daysUntil(a.expiresAt) >= 0 && daysUntil(a.expiresAt) <= 30);
   const due30 = next30.reduce<Record<string, number>>((m, a) => ((m[a.currency] = (m[a.currency] ?? 0) + a.price), m), {});
   const fmtMap = (m: Record<string, number>) => Object.entries(m).map(([c, v]) => money(Math.round(v * 100) / 100, c, { free: false })).join(" + ") || "—";
 

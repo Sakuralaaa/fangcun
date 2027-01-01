@@ -151,7 +151,7 @@ export function previewRestore(current: Asset[], incoming: Asset[]): RestorePrev
 export function planRestore(current: Asset[], incoming: Asset[], mode: "merge" | "replace", prefer: "newer" | "incoming" | "current" = "newer"): { put: Asset[]; remove: Asset[] } {
   if (mode === "replace") {
     const inc = new Set(incoming.map((a) => a.id));
-    return { put: incoming.filter((a) => { const c = current.find((x) => x.id === a.id); return !c || diffAssets(c, a).length > 0 || c.deletedAt !== a.deletedAt; }), remove: current.filter((c) => !inc.has(c.id)) };
+    return { put: incoming.filter((a) => { const c = current.find((x) => x.id === a.id); return !c || diffAssets(c, a).length > 0 || c.deletedAt !== a.deletedAt || c.archivedAt !== a.archivedAt; }), remove: current.filter((c) => !inc.has(c.id)) };
   }
   const cur = new Map(current.map((a) => [a.id, a]));
   const put: Asset[] = [];

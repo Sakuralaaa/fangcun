@@ -88,7 +88,7 @@ export interface CpaPref {
 
 /** Linkable asset types: the ones that stand for a login. */
 export const QUOTA_ASSET_TYPES = ["subscription", "account", "mail"] as const;
-const linkable = (a: Asset) => (QUOTA_ASSET_TYPES as readonly string[]).includes(a.type) && !a.deletedAt;
+const linkable = (a: Asset) => (QUOTA_ASSET_TYPES as readonly string[]).includes(a.type) && !a.deletedAt && !a.archivedAt;
 
 /** One email, normalised: full-width forms folded (NFKC), every space / zero-width char dropped, mailto: cut, lower case. */
 export const normEmail = (v: unknown): string =>

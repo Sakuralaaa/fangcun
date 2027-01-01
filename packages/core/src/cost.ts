@@ -43,7 +43,7 @@ export function monthlyByCurrency(assets: Asset[]): Record<string, number> {
   return out;
 }
 
-export const isBilled = (a: Asset) => !(a.type === "payment" && a.payment?.status === "closed");
+export const isBilled = (a: Asset) => !a.archivedAt && !(a.type === "payment" && a.payment?.status === "closed");
 
 /**
  * Convert to the display currency with the user's own hand-typed rates.

@@ -94,7 +94,7 @@ function Shell({ dark, onTheme, onLogout }: { dark: boolean; onTheme: () => void
   const filtered = assets.filter((a) => matchFilter(a, route.type)).sort((a, b) => compareAssets(a, b, today));
   const asset = assets.find((a) => a.id === route.id) ?? filtered[0];
   const active: Section = route.section === "assets" && route.type === "account" ? "accounts" : route.section === "assets" && route.type === "document" ? "docs" : route.section;
-  const dot = assets.some((a) => remindDays(a) <= 7);
+  const dot = assets.some((a) => !a.archivedAt && remindDays(a) <= 7);
 
   const cardAlert = useMemo(() => {
     const r = computeCardReserves(assets, today, settings.display, { windowDays: 30, includeManual: true });
@@ -127,7 +127,7 @@ function Shell({ dark, onTheme, onLogout }: { dark: boolean; onTheme: () => void
         )}
         {route.section === "assets" && (
           <>
-            <AssetList className={clsx(route.id && "max-lg:hidden")} selected={asset?.id} filter={route.type} onSelect={select} onFilter={(t) => go(`/assets${t === "all" ? "" : `?type=${t}`}`)} onAdd={() => setForm({ type: route.type === "all" || route.type === "starred" ? undefined : route.type })} />
+            <AssetList className={clsx(route.id && "max-lg:hidden")} selected={asset?.id} filter={route.type} onSelect={select} onFilter={(t) => go(`/assets${t === "all" ? "" : `?type=${t}`}`)} onAdd={() => setForm({ type: route.type === "all" || route.type === "starred" || route.type === "archived" ? undefined : route.type })} />
             {asset ? <AssetDetail className={clsx(!route.id && "max-lg:hidden")} asset={asset} onSelect={(id) => go(`/assets/${encodeURIComponent(id)}`)} onEdit={() => setForm({ id: asset.id })}
                 onBack={() => go(`/assets${route.type === "all" ? "" : `?type=${route.type}`}`)} />
               : <main className="grid flex-1 place-items-center max-lg:hidden text-[13px] text-subtle">{route.type === "document" ? "还没有文档。合同、发票可以作为「文档」资产保存附件。" : "选择左侧的资产查看详情"}</main>}

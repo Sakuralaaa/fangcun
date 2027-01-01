@@ -27,22 +27,23 @@ export function Overview({
   const today = getToday();
   const disp = settings.display;
   const cur = disp.currency;
-  const billed = assets.filter(isBilled);
-  const upcoming = assets.filter((a) => remindDays(a) <= 45).sort((a, b) => remindDays(a) - remindDays(b));
-  const soon = assets.filter((a) => remindDays(a) <= 30);
-  const thisWeek = assets.filter((a) => remindDays(a) <= 7);
+  const activeAssets = assets.filter((a) => !a.archivedAt);
+  const billed = activeAssets.filter(isBilled);
+  const upcoming = activeAssets.filter((a) => remindDays(a) <= 45).sort((a, b) => remindDays(a) - remindDays(b));
+  const soon = activeAssets.filter((a) => remindDays(a) <= 30);
+  const thisWeek = activeAssets.filter((a) => remindDays(a) <= 7);
   const total = displayTotal(monthlyByCurrency(billed), disp);
   const monthly = total.total;
   const manual = soon.filter((a) => !a.autoRenew);
   const byType = Object.entries(billed.reduce<Record<string, number>>((m, a) => ((m[a.type] = (m[a.type] ?? 0) + monthlyDisplay(a, disp)), m), {}))
     .filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  const servers = assets.filter((a) => a.komari);
+  const servers = activeAssets.filter((a) => a.komari);
   const online = servers.filter((a) => status[a.komari!.uuid]?.online).length;
   const d = new Date(`${today}T12:00:00`);
   const hour = new Date().getHours();
   const hello = demo ? "上午好" : hour < 6 ? "夜深了" : hour < 11 ? "上午好" : hour < 13 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
   const unconverted = Object.entries(total.unconverted).map(([c, v]) => money(Math.round(v), c)).join(" + ");
-  const starred = assets.filter((a) => a.starred).sort((a, b) => compareStarred(a, b, today));
+  const starred = activeAssets.filter((a) => a.starred).sort((a, b) => compareStarred(a, b, today));
 
   const cardReport = useMemo(
     () => computeCardReserves(assets, today, disp, { windowDays: 30, includeManual: true }),

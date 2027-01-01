@@ -10,6 +10,7 @@ export class AutoRollService {
   run(today = todayIso()): number {
     const ops: Op[] = [];
     for (const before of this.store.list()) {
+      if (before.archivedAt) continue;
       const rolled = autoRollAsset(before, today);
       if (rolled) ops.push({ op: "put", id: before.id, before, after: rolled });
     }

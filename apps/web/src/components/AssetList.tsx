@@ -7,9 +7,12 @@ import { dueLabel, getToday, perCycle, remindDays, urgency } from "../lib/fmt";
 import { useData } from "../lib/store";
 import { StarButton, TypeIcon, typeMeta, urgencyText } from "./ui";
 
-/** Asset list filter: one type, all, or 关注 (starred, pinned included). */
-export type ListFilter = AssetType | "all" | "starred";
-export const matchFilter = (a: Asset, f: ListFilter) => f === "all" || (f === "starred" ? a.starred : a.type === f);
+/** Asset list filter: one type, all active, 关注 (starred), or 已归档 (archived). */
+export type ListFilter = AssetType | "all" | "starred" | "archived";
+export const matchFilter = (a: Asset, f: ListFilter) =>
+  f === "archived"
+    ? Boolean(a.archivedAt)
+    : !a.archivedAt && (f === "all" || (f === "starred" ? a.starred : a.type === f));
 
 export function AssetList({ selected, filter, onSelect, onFilter, onAdd, className }: { selected?: string; filter: ListFilter; onSelect: (id: string) => void; onFilter: (t: ListFilter) => void; onAdd: () => void; className?: string }) {
   const { assets, settings, status, setFocus } = useData();
@@ -31,14 +34,16 @@ export function AssetList({ selected, filter, onSelect, onFilter, onAdd, classNa
   const TAG_LIMIT = 10;
   const shownTags = allTags ? tagCounts : tagCounts.filter(([t], i) => i < TAG_LIMIT || active.includes(t));
   const toggleTag = (t: string) => setTags((s) => (s.includes(t) ? s.filter((x) => x !== t) : [...s, t]));
+  const activeAssets = assets.filter((a) => !a.archivedAt);
+  const archivedCount = assets.length - activeAssets.length;
   const list = searchAssets(inType.filter((a) => active.every((t) => a.tags.includes(t))), q).sort((a, b) => compareAssets(a, b, today));
-  const pinned = list.filter((a) => a.pinned);
-  const soon = list.filter((a) => !a.pinned && remindDays(a) <= 30);
-  const rest = list.filter((a) => !a.pinned && remindDays(a) > 30);
-  const starredCount = assets.filter((a) => a.starred).length;
+  const pinned = filter === "archived" ? [] : list.filter((a) => a.pinned);
+  const soon = filter === "archived" ? [] : list.filter((a) => !a.pinned && remindDays(a) <= 30);
+  const rest = filter === "archived" ? list : list.filter((a) => !a.pinned && remindDays(a) > 30);
+  const starredCount = activeAssets.filter((a) => a.starred).length;
   const monthly = displayTotal(monthlyByCurrency(inType.filter(isBilled)), settings.display).total;
-  const row = (a: Asset) => <Row key={a.id} a={a} online={a.komari ? status[a.komari.uuid]?.online : undefined} on={a.id === selected} onClick={() => onSelect(a.id)} onStar={() => setFocus(a.id, { starred: !a.starred })} />;
-  const counts = assets.reduce<Record<string, number>>((m, a) => ((m[a.type] = (m[a.type] ?? 0) + 1), m), {});
+  const row = (a: Asset) => <Row key={a.id} a={a} online={a.komari && !a.archivedAt ? status[a.komari.uuid]?.online : undefined} on={a.id === selected} onClick={() => onSelect(a.id)} onStar={() => setFocus(a.id, { starred: !a.starred })} />;
+  const counts = activeAssets.reduce<Record<string, number>>((m, a) => ((m[a.type] = (m[a.type] ?? 0) + 1), m), {});
 
   const handleSearchKey = (e: React.KeyboardEvent) => {
     if (!list.length) return;
@@ -80,9 +85,10 @@ export function AssetList({ selected, filter, onSelect, onFilter, onAdd, classNa
             <span className="sr-only">类型</span>
             <select value={filter} onChange={(e) => onFilter(e.target.value as ListFilter)}
               className="h-8 w-full cursor-pointer appearance-none rounded-sm border border-line bg-panel pr-8 pl-2.5 text-[13px] text-ink outline-none hover:bg-field focus:border-ink/40">
-              <option value="all">全部 · {assets.length}</option>
+              <option value="all">全部 · {activeAssets.length}</option>
               <option value="starred">关注 · {starredCount}</option>
               {ASSET_TYPES.filter((t) => counts[t] || t === filter).map((t) => <option key={t} value={t}>{typeMeta[t].label} · {counts[t] ?? 0}</option>)}
+              {(archivedCount > 0 || filter === "archived") && <option value="archived">已归档 · {archivedCount}</option>}
             </select>
             <ChevronDown size={14} className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted" />
           </label>
@@ -110,12 +116,12 @@ export function AssetList({ selected, filter, onSelect, onFilter, onAdd, classNa
         )}
       </div>
       <div className="flex-1 overflow-y-auto pb-4">
-        {!list.length && <p className="px-4 pt-8 text-center text-[13px] text-subtle">{filter === "starred" && !q ? "还没有关注的资产。把鼠标移到资产上，点右侧的星标即可关注。" : assets.length ? "没有匹配的资产" : "还没有资产，点右上角 + 添加第一项"}</p>}
+        {!list.length && <p className="px-4 pt-8 text-center text-[13px] text-subtle">{filter === "archived" && !q ? "还没有归档资产。不再续费的机器或订阅可在详情页右上角菜单中「归档」。" : filter === "starred" && !q ? "还没有关注的资产。把鼠标移到资产上，点右侧的星标即可关注。" : assets.length ? "没有匹配的资产" : "还没有资产，点右上角 + 添加第一项"}</p>}
         {pinned.length > 0 && <Group title="置顶" count={pinned.length} />}
         {pinned.map(row)}
         {soon.length > 0 && <Group title="30 天内到期" count={soon.length} />}
         {soon.map(row)}
-        {rest.length > 0 && <Group title={soon.length || pinned.length ? "之后" : "全部"} count={rest.length} />}
+        {rest.length > 0 && <Group title={filter === "archived" ? "已归档" : soon.length || pinned.length ? "之后" : "全部"} count={rest.length} />}
         {rest.map(row)}
       </div>
     </section>
@@ -154,15 +160,15 @@ function Row({ a, on, onClick, online, onStar }: { a: Asset; on: boolean; onClic
         <TypeIcon type={a.type} size="sm" tinted />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span className={clsx("truncate text-[13px] font-medium", a.type === "server" && "font-mono text-[12.5px]", card?.status === "closed" && "text-subtle line-through")}>{a.name}</span>
-            {a.komari && <span className={clsx("size-1.5 shrink-0 rounded-full", online ? "bg-ok" : "bg-subtle")} title={online ? "在线" : "离线"} />}
-            {a.pinned && <Pin size={11} strokeWidth={2} className="shrink-0 text-muted" aria-label="置顶" />}
+            <span className={clsx("truncate text-[13px] font-medium", a.type === "server" && "font-mono text-[12.5px]", (card?.status === "closed" || a.archivedAt) && "text-subtle", card?.status === "closed" && "line-through")}>{a.name}</span>
+            {a.komari && !a.archivedAt && <span className={clsx("size-1.5 shrink-0 rounded-full", online ? "bg-ok" : "bg-subtle")} title={online ? "在线" : "离线"} />}
+            {a.pinned && !a.archivedAt && <Pin size={11} strokeWidth={2} className="shrink-0 text-muted" aria-label="置顶" />}
           </span>
           {sub && <span className="mt-0.5 block truncate text-[11.5px] text-subtle tnum">{sub}</span>}
         </span>
-        <span className={clsx("shrink-0 text-[12px] whitespace-nowrap tnum", u === "crit" || u === "warn" ? "font-semibold" : "", urgencyText[u])}>{card?.status === "frozen" ? "冻结" : dueLabel(a)}</span>
+        <span className={clsx("shrink-0 text-[12px] whitespace-nowrap tnum", a.archivedAt ? "text-subtle" : clsx((u === "crit" || u === "warn") && "font-semibold", urgencyText[u]))}>{a.archivedAt ? "已归档" : card?.status === "frozen" ? "冻结" : dueLabel(a)}</span>
       </button>
-      <StarButton on={a.starred} name={a.name} onToggle={onStar} reveal size={14} className="mr-2 ml-1 size-7" />
+      {!a.archivedAt && <StarButton on={a.starred} name={a.name} onToggle={onStar} reveal size={14} className="mr-2 ml-1 size-7" />}
     </div>
   );
 }

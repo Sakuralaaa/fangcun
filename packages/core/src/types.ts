@@ -152,6 +152,8 @@ export interface Asset {
   attachments?: Attachment[];
   createdAt: string;
   updatedAt: string;
+  /** 归档（已停用/不再续费）：永久留档，但不提醒续费、不计入循环支出、不参与探针/体检告警。 */
+  archivedAt?: string | null;
   deletedAt?: string | null;
 }
 

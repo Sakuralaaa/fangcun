@@ -60,6 +60,9 @@ interface Ctx {
   renew: (id: string, opts?: { amount?: number; note?: string }) => Promise<void>;
   /** 关注 / 置顶 one asset. 取消关注 also 取消置顶; 置顶 also 关注. */
   setFocus: (id: string, f: { starred?: boolean; pinned?: boolean }) => Promise<void>;
+  /** 归档 / 取消归档：永久留档但不再提醒续费或计入循环支出。 */
+  archive: (id: string) => Promise<void>;
+  unarchive: (id: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   restoreField: (id: string, key: string) => Promise<void>;
   saveSettings: (s: Settings) => Promise<void>;
@@ -166,7 +169,7 @@ export function DataProvider({ me: initialMe, children }: { me: Me | null; child
 
   const refreshStatus = useCallback(async () => {
     if (demo) return;
-    if (!assets.some((a) => a.komari)) return;
+    if (!assets.some((a) => !a.archivedAt && a.komari)) return;
     try {
       const r = await get<{ at: string; nodes: StatusMap; ping?: PingState | null }>("/api/komari/status");
       setStatus(r.nodes);
@@ -225,6 +228,24 @@ export function DataProvider({ me: initialMe, children }: { me: Me | null; child
     } catch (e) { toast((e as Error).message, "err"); }
   }, [demo, assets, applyResult, toast]);
 
+  const archive = useCallback(async (id: string) => {
+    const before = assets.find((a) => a.id === id);
+    if (demo) { if (before) demoPut({ ...before, archivedAt: new Date().toISOString() }); toast("已归档，不再提醒续费"); return; }
+    try {
+      const r = applyResult(await post<WriteResult>(`/api/assets/${encodeURIComponent(id)}/archive`));
+      if (r) toast("已归档，不再提醒续费");
+    } catch (e) { toast((e as Error).message, "err"); }
+  }, [demo, assets, applyResult, toast]);
+
+  const unarchive = useCallback(async (id: string) => {
+    const before = assets.find((a) => a.id === id);
+    if (demo) { if (before) demoPut({ ...before, archivedAt: null }); toast("已取消归档"); return; }
+    try {
+      const r = applyResult(await post<WriteResult>(`/api/assets/${encodeURIComponent(id)}/unarchive`));
+      if (r) toast("已取消归档");
+    } catch (e) { toast((e as Error).message, "err"); }
+  }, [demo, assets, applyResult, toast]);
+
   const remove = useCallback(async (id: string) => {
     if (demo) { setAssets((l) => l.filter((a) => a.id !== id)); toast("已移到回收站"); return; }
     await api<WriteResult>("DELETE", `/api/assets/${encodeURIComponent(id)}`);
@@ -250,8 +271,8 @@ export function DataProvider({ me: initialMe, children }: { me: Me | null; child
 
   const value = useMemo<Ctx>(() => ({
     demo, me, assets, settings, status, statusAt, pingState, komari, atoll, atollSnap, atollView, reloadAtoll, cf, cfSnap, cfView, reloadCloudflare, cpx, reloadCliproxy, setCpx, setCpaPref, loading, backupError, reload, refreshStatus,
-    create, update, renew, setFocus, remove, restoreField, saveSettings, toast, setMe,
-  }), [demo, me, assets, settings, status, statusAt, pingState, komari, atoll, atollSnap, atollView, reloadAtoll, cf, cfSnap, cfView, reloadCloudflare, cpx, reloadCliproxy, setCpx, setCpaPref, loading, backupError, reload, refreshStatus, create, update, renew, setFocus, remove, restoreField, saveSettings, toast]);
+    create, update, renew, setFocus, archive, unarchive, remove, restoreField, saveSettings, toast, setMe,
+  }), [demo, me, assets, settings, status, statusAt, pingState, komari, atoll, atollSnap, atollView, reloadAtoll, cf, cfSnap, cfView, reloadCloudflare, cpx, reloadCliproxy, setCpx, setCpaPref, loading, backupError, reload, refreshStatus, create, update, renew, setFocus, archive, unarchive, remove, restoreField, saveSettings, toast]);
 
   return (
     <C.Provider value={value}>

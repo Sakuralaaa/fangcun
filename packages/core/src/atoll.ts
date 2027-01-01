@@ -166,7 +166,7 @@ export type AtollMatch =
  */
 export function matchAtollServers(assets: Asset[], servers: AtollServer[]): Map<string, AtollMatch> {
   const out = new Map<string, AtollMatch>();
-  const vps = assets.filter((a) => a.type === "server" && !a.deletedAt);
+  const vps = assets.filter((a) => a.type === "server" && !a.deletedAt && !a.archivedAt);
   const known = new Set(servers.map((x) => x.id));
   const claimed = new Set<string>();
   for (const a of vps) {
@@ -250,7 +250,7 @@ export function buildAtollView(assets: Asset[], snap: AtollSnapshot | null | und
   const servers = snap?.servers ?? [];
   const projects = snap?.projects ?? [];
   const match = matchAtollServers(assets, servers);
-  const domains = assets.filter((a) => a.type === "domain" && !a.deletedAt);
+  const domains = assets.filter((a) => a.type === "domain" && !a.deletedAt && !a.archivedAt);
   const assetByServer = new Map<string, string>();
   for (const [assetId, m] of match) if (m.serverId && m.via !== "manual-missing") assetByServer.set(m.serverId, assetId);
   const serverName = new Map(servers.map((x) => [x.id, x.name]));

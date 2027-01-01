@@ -1,6 +1,6 @@
 import { addCycle, CARD_STATUS_LABEL, findLinkedCards, formatKomariValue, monthsHeld, nextExpiry, paidSoFar, yearlyCost } from "@fangcun/core";
 import clsx from "clsx";
-import { Check, ChevronLeft, CreditCard, Download, ExternalLink, Eye, FileUp, Globe, Lock, Pencil, Pin, PinOff, Trash2, Undo2 } from "lucide-react";
+import { Archive, ArchiveRestore, Check, ChevronLeft, CreditCard, Download, ExternalLink, Eye, FileUp, Globe, Lock, Pencil, Pin, PinOff, Trash2, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Asset } from "../data/types";
 import { api } from "../lib/api";
@@ -44,8 +44,9 @@ function detailRows(a: Asset): { label: string; value: string; mono?: boolean; s
 }
 
 export function AssetDetail({ asset: a, onSelect, onEdit, onBack, className }: { asset: Asset; mode?: Mode; onSelect: (id: string) => void; onEdit: () => void; onBack?: () => void; className?: string }) {
-  const { assets, status, restoreField, setFocus } = useData();
+  const { assets, status, restoreField, setFocus, archive, unarchive } = useData();
   const [renewing, setRenewing] = useState(false);
+  const archived = Boolean(a.archivedAt);
   const today = getToday();
   const u = urgency(a);
   const d = daysUntil(a.expiresAt);
@@ -97,23 +98,32 @@ export function AssetDetail({ asset: a, onSelect, onEdit, onBack, className }: {
               </div>
             </div>
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-              {rd <= 30 && <AtollImpact asset={a} />}
-              {rd <= 30 && <Pill tone={u} dot>{d < 0 || renewOpen(a) ? dueLabel(a) : opensAt ? `${dueLabel(a)}后可续期` : `${dueLabel(a)}后到期`}</Pill>}
+              {!archived && rd <= 30 && <AtollImpact asset={a} />}
+              {archived
+                ? <Pill tone="none"><Archive size={11} />已归档 · {ymd(a.archivedAt!)}</Pill>
+                : rd <= 30 && <Pill tone={u} dot>{d < 0 || renewOpen(a) ? dueLabel(a) : opensAt ? `${dueLabel(a)}后可续期` : `${dueLabel(a)}后到期`}</Pill>}
               {a.payment && a.payment.status !== "active" && <Pill tone="none">{CARD_STATUS_LABEL[a.payment.status]}</Pill>}
               <Button icon={<Pencil size={14} />} onClick={onEdit}>编辑</Button>
-              {!isAccount && a.cycle !== "once" && <Button variant="primary" icon={<Check size={15} />} onClick={() => setRenewing(true)}>标记已续费</Button>}
-              <MoreMenu items={[a.pinned
-                ? { label: "取消置顶", icon: <PinOff size={14} />, onSelect: () => setFocus(a.id, { pinned: false }) }
-                : { label: "置顶", icon: <Pin size={14} />, onSelect: () => setFocus(a.id, { pinned: true }) }]} />
+              {archived
+                ? <Button variant="primary" icon={<ArchiveRestore size={14} />} onClick={() => unarchive(a.id)}>取消归档</Button>
+                : !isAccount && a.cycle !== "once" && <Button variant="primary" icon={<Check size={15} />} onClick={() => setRenewing(true)}>标记已续费</Button>}
+              <MoreMenu items={archived
+                ? [{ label: "取消归档", icon: <ArchiveRestore size={14} />, onSelect: () => unarchive(a.id) }]
+                : [
+                    a.pinned
+                      ? { label: "取消置顶", icon: <PinOff size={14} />, onSelect: () => setFocus(a.id, { pinned: false }) }
+                      : { label: "置顶", icon: <Pin size={14} />, onSelect: () => setFocus(a.id, { pinned: true }) },
+                    { label: "归档（不再续费）", icon: <Archive size={14} />, onSelect: () => archive(a.id) },
+                  ]} />
             </div>
           </div>
 
           {!isAccount && (
             <div className="grid grid-cols-1 gap-3 @xl:grid-cols-3">
-              <Stat label={a.type === "payment" ? "卡片有效期" : "下次续费"}
-                value={<span className={urgencyText[u]}>{a.expiresAt ? dateLabel(a.expiresAt) : "—"}</span>}
-                foot={a.expiresAt ? `${d < 0 ? `已过期 ${-d} 天` : `还有 ${d} 天`}${a.autoRenew ? " · 自动续费" : ""}${a.rollDays ? ` · 每 ${a.rollDays} 天顺延` : ""}${a.autoRoll ? " · 自动顺延" : ""}${opensAt && d >= 0 ? (renewOpen(a) ? " · 已可续期" : ` · ${dateLabel(opensAt)}起可续期`) : ""}` : "长期有效"}
-                synced={Boolean(a.komari?.fields && "expiresAt" in a.komari.fields)}
+              <Stat label={archived ? "原到期日" : a.type === "payment" ? "卡片有效期" : "下次续费"}
+                value={<span className={archived ? "text-muted" : urgencyText[u]}>{a.expiresAt ? dateLabel(a.expiresAt) : "—"}</span>}
+                foot={archived ? `已于 ${ymd(a.archivedAt!)} 归档 · 不再提醒续费` : a.expiresAt ? `${d < 0 ? `已过期 ${-d} 天` : `还有 ${d} 天`}${a.autoRenew ? " · 自动续费" : ""}${a.rollDays ? ` · 每 ${a.rollDays} 天顺延` : ""}${a.autoRoll ? " · 自动顺延" : ""}${opensAt && d >= 0 ? (renewOpen(a) ? " · 已可续期" : ` · ${dateLabel(opensAt)}起可续期`) : ""}` : "长期有效"}
+                synced={!archived && Boolean(a.komari?.fields && "expiresAt" in a.komari.fields)}
                 override={ov.expiresAt && { text: formatKomariValue("expiresAt", ov.expiresAt.komari), changed: ov.expiresAt.changed, onRestore: () => restoreField(a.id, "expiresAt") }} />
               <Stat label="费用" value={<>{money(a.price, a.currency)}{a.price > 0 && <span className="text-[15px] font-medium text-subtle">/{cycleLabel[a.cycle]}</span>}</>}
                 foot={[a.region, a.discount].filter(Boolean).join(" · ") || (a.price ? (a.cycle === "once" ? "一次性" : `一年约 ${money(yearlyCost(a), a.currency)}`) : "无需付费")}
@@ -563,15 +573,15 @@ function Timeline({ a }: { a: Asset }) {
   const hidden = all ? 0 : Math.max(0, sortedRenewals.length - LIMIT);
   const ev: Ev[] = [...sortedRenewals.slice(hidden)];
   if (a.purchasedAt) ev.push({ date: a.purchasedAt.slice(0, 10), kind: "buy", title: card ? "开卡" : "购入", meta: !card && a.price > 0 ? perCycle(a) : undefined });
-  ev.push({ date: today, kind: "today", title: "今天", meta: !a.expiresAt ? "长期有效" : d < 0 ? `已过期 ${-d} 天` : d === 0 ? "今天到期" : `还有 ${d} 天${card ? "卡片到期" : "到期"}` });
-  if (opensAt && a.expiresAt && d >= 0) ev.push({ date: opensAt, kind: "open", title: opensAt <= today ? "已开放续期" : "开放续期", meta: `到期前 ${a.renewWindowDays} 天` });
+  ev.push({ date: today, kind: "today", title: "今天", meta: a.archivedAt ? `已于 ${ymd(a.archivedAt)} 归档` : !a.expiresAt ? "长期有效" : d < 0 ? `已过期 ${-d} 天` : d === 0 ? "今天到期" : `还有 ${d} 天${card ? "卡片到期" : "到期"}` });
+  if (!a.archivedAt && opensAt && a.expiresAt && d >= 0) ev.push({ date: opensAt, kind: "open", title: opensAt <= today ? "已开放续期" : "开放续期", meta: `到期前 ${a.renewWindowDays} 天` });
   if (a.expiresAt) ev.push({
     date: a.expiresAt.slice(0, 10), kind: "due",
-    title: card ? "卡片到期" : a.cycle === "once" ? "到期" : a.autoRenew ? "自动扣费" : "到期",
-    meta: card ? "需换卡" : a.cycle === "once" || a.autoRenew ? undefined : a.price ? "需手动续费" : opensAt ? "需手动续期" : undefined,
-    amount: !card && a.price > 0 && a.cycle !== "once" ? money(a.price, a.currency) : undefined,
+    title: a.archivedAt ? "原到期日" : card ? "卡片到期" : a.cycle === "once" ? "到期" : a.autoRenew ? "自动扣费" : "到期",
+    meta: a.archivedAt ? "不再续费" : card ? "需换卡" : a.cycle === "once" || a.autoRenew ? undefined : a.price ? "需手动续费" : opensAt ? "需手动续期" : undefined,
+    amount: !a.archivedAt && !card && a.price > 0 && a.cycle !== "once" ? money(a.price, a.currency) : undefined,
   });
-  const after = !card && a.expiresAt && a.cycle !== "once" ? addCycle(a.expiresAt.slice(0, 10), a.cycle) : null;
+  const after = !a.archivedAt && !card && a.expiresAt && a.cycle !== "once" ? addCycle(a.expiresAt.slice(0, 10), a.cycle) : null;
   if (after) ev.push({ date: after, kind: "next", title: "续费后到期" });
   ev.sort((x, y) => x.date.localeCompare(y.date) || EV_ORDER[x.kind] - EV_ORDER[y.kind]);
   const total = paidTotal(a);

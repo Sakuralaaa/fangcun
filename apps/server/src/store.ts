@@ -77,7 +77,12 @@ export class Store {
   /** Normalise a full asset, keeping Komari 「已手动修改」 marks in step with the edit. */
   prepare(input: AssetInput & Partial<Asset>, before: Asset | null): Asset {
     const now = new Date().toISOString();
-    let a = normalizeAsset({ ...input, createdAt: before?.createdAt ?? now, deletedAt: before?.deletedAt ?? null } as Asset, now);
+    let a = normalizeAsset({
+      ...input,
+      createdAt: before?.createdAt ?? now,
+      archivedAt: input.archivedAt !== undefined ? input.archivedAt : (before?.archivedAt ?? null),
+      deletedAt: before?.deletedAt ?? null,
+    } as Asset, now);
     if (before && before.komari && a.komari && before.komari.uuid === a.komari.uuid) {
       a.komari = { ...before.komari, ...a.komari, fields: before.komari.fields, overridden: a.komari.overridden ?? before.komari.overridden };
     }
